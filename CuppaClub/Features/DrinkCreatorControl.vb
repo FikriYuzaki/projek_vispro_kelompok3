@@ -2438,6 +2438,7 @@ Namespace Features
         Private NotInheritable Class DrinkDraftPreviewDialog
             Inherits Form
 
+            Private ReadOnly _privateOrderService As New PrivateOrderService()
             Private ReadOnly _infoLabel As New Label()
             Private ReadOnly _draftListBox As New ListBox()
             Private ReadOnly _summaryPreviewBox As New TextBox()
@@ -2445,8 +2446,10 @@ Namespace Features
             Private ReadOnly _removeBtn As New Button()
             Private ReadOnly _clearAllBtn As New Button()
             Private ReadOnly _goFriendsOrderBtn As New Button()
+            Private ReadOnly _privateCheckoutBtn As New Button()
             Private ReadOnly _closeBtn As New Button()
             Private _drafts As New List(Of ConfiguredDrinkDraft)()
+            Private _isSubmittingPrivateOrder As Boolean
 
             Public Sub New()
                 Text = "Draft Pesanan Siap Diteruskan"
@@ -2454,7 +2457,7 @@ Namespace Features
                 StartPosition = FormStartPosition.CenterParent
                 MaximizeBox = False
                 MinimizeBox = False
-                ClientSize = New Size(760, 486)
+                ClientSize = New Size(860, 500)
                 BackColor = AppTheme.CanvasCream
                 Font = AppTheme.FontBody
                 ForeColor = AppTheme.TextPrimary
@@ -2473,11 +2476,11 @@ Namespace Features
                 _infoLabel.Font = AppTheme.FontCaption
                 _infoLabel.ForeColor = AppTheme.TextSecondary
                 _infoLabel.Location = New Point(20, 40)
-                _infoLabel.Size = New Size(720, 34)
+                _infoLabel.Size = New Size(820, 34)
                 _infoLabel.TabIndex = 1
 
                 _draftListBox.Location = New Point(20, 80)
-                _draftListBox.Size = New Size(280, 294)
+                _draftListBox.Size = New Size(280, 308)
                 _draftListBox.BackColor = AppTheme.SurfaceMilk
                 _draftListBox.ForeColor = AppTheme.TextPrimary
                 _draftListBox.Font = AppTheme.FontBody
@@ -2496,7 +2499,7 @@ Namespace Features
                 }
 
                 _summaryPreviewBox.Location = New Point(316, 100)
-                _summaryPreviewBox.Size = New Size(424, 274)
+                _summaryPreviewBox.Size = New Size(524, 288)
                 _summaryPreviewBox.Multiline = True
                 _summaryPreviewBox.ReadOnly = True
                 _summaryPreviewBox.ScrollBars = ScrollBars.Vertical
@@ -2510,7 +2513,7 @@ Namespace Features
                 _totalLabel.AutoSize = True
                 _totalLabel.Font = AppTheme.FontBodyBold
                 _totalLabel.ForeColor = AppTheme.PrimaryMocha
-                _totalLabel.Location = New Point(20, 388)
+                _totalLabel.Location = New Point(20, 402)
                 _totalLabel.TabIndex = 5
 
                 _removeBtn.Text = "Hapus Terpilih"
@@ -2528,14 +2531,20 @@ Namespace Features
 
                 _goFriendsOrderBtn.Text = "Buka Friends Order"
                 _goFriendsOrderBtn.TabIndex = 8
-                AppTheme.StylePrimaryButton(_goFriendsOrderBtn)
+                AppTheme.StyleAccentButton(_goFriendsOrderBtn)
                 AttachButtonFocusIndicator(_goFriendsOrderBtn)
-                AttachButtonEnabledStyle(_goFriendsOrderBtn, isPrimary:=True)
                 AddHandler _goFriendsOrderBtn.Click, AddressOf OnGoFriendsOrderClick
+
+                _privateCheckoutBtn.Text = "Pesan Sendiri"
+                _privateCheckoutBtn.TabIndex = 9
+                AppTheme.StylePrimaryButton(_privateCheckoutBtn)
+                AttachButtonFocusIndicator(_privateCheckoutBtn)
+                AttachButtonEnabledStyle(_privateCheckoutBtn, isPrimary:=True)
+                AddHandler _privateCheckoutBtn.Click, AddressOf OnPrivateCheckoutClick
 
                 _closeBtn.Text = "Tutup"
                 _closeBtn.DialogResult = DialogResult.Cancel
-                _closeBtn.TabIndex = 9
+                _closeBtn.TabIndex = 10
                 AppTheme.StyleSecondaryButton(_closeBtn)
                 AttachButtonFocusIndicator(_closeBtn)
 
@@ -2551,6 +2560,7 @@ Namespace Features
                     _removeBtn,
                     _clearAllBtn,
                     _goFriendsOrderBtn,
+                    _privateCheckoutBtn,
                     _closeBtn
                 })
 
@@ -2562,29 +2572,35 @@ Namespace Features
             Private Sub LayoutFooterButtons()
                 Dim buttonY = ClientSize.Height - 54
 
-                _removeBtn.Padding = New Padding(12, 0, 12, 0)
-                Dim removeWidth = Math.Max(148, TextRenderer.MeasureText(_removeBtn.Text, _removeBtn.Font).Width + 32)
+                _removeBtn.Padding = New Padding(10, 0, 10, 0)
+                Dim removeWidth = Math.Max(136, TextRenderer.MeasureText(_removeBtn.Text, _removeBtn.Font).Width + 28)
                 _removeBtn.MinimumSize = New Size(removeWidth, 36)
                 _removeBtn.Size = New Size(removeWidth, 36)
                 _removeBtn.Location = New Point(20, buttonY)
 
-                _clearAllBtn.Padding = New Padding(12, 0, 12, 0)
-                Dim clearWidth = Math.Max(172, TextRenderer.MeasureText(_clearAllBtn.Text, _clearAllBtn.Font).Width + 32)
+                _clearAllBtn.Padding = New Padding(10, 0, 10, 0)
+                Dim clearWidth = Math.Max(156, TextRenderer.MeasureText(_clearAllBtn.Text, _clearAllBtn.Font).Width + 28)
                 _clearAllBtn.MinimumSize = New Size(clearWidth, 36)
                 _clearAllBtn.Size = New Size(clearWidth, 36)
                 _clearAllBtn.Location = New Point(_removeBtn.Right + 10, buttonY)
 
-                _closeBtn.Padding = New Padding(12, 0, 12, 0)
-                Dim closeWidth = Math.Max(104, TextRenderer.MeasureText(_closeBtn.Text, _closeBtn.Font).Width + 32)
+                _closeBtn.Padding = New Padding(10, 0, 10, 0)
+                Dim closeWidth = Math.Max(96, TextRenderer.MeasureText(_closeBtn.Text, _closeBtn.Font).Width + 28)
                 _closeBtn.MinimumSize = New Size(closeWidth, 36)
                 _closeBtn.Size = New Size(closeWidth, 36)
                 _closeBtn.Location = New Point(ClientSize.Width - closeWidth - 20, buttonY)
 
-                _goFriendsOrderBtn.Padding = New Padding(12, 0, 12, 0)
-                Dim goWidth = Math.Max(178, TextRenderer.MeasureText(_goFriendsOrderBtn.Text, _goFriendsOrderBtn.Font).Width + 32)
+                _privateCheckoutBtn.Padding = New Padding(10, 0, 10, 0)
+                Dim privateWidth = Math.Max(148, TextRenderer.MeasureText(_privateCheckoutBtn.Text, _privateCheckoutBtn.Font).Width + 28)
+                _privateCheckoutBtn.MinimumSize = New Size(privateWidth, 36)
+                _privateCheckoutBtn.Size = New Size(privateWidth, 36)
+                _privateCheckoutBtn.Location = New Point(_closeBtn.Left - privateWidth - 10, buttonY)
+
+                _goFriendsOrderBtn.Padding = New Padding(10, 0, 10, 0)
+                Dim goWidth = Math.Max(168, TextRenderer.MeasureText(_goFriendsOrderBtn.Text, _goFriendsOrderBtn.Font).Width + 28)
                 _goFriendsOrderBtn.MinimumSize = New Size(goWidth, 36)
                 _goFriendsOrderBtn.Size = New Size(goWidth, 36)
-                _goFriendsOrderBtn.Location = New Point(_closeBtn.Left - goWidth - 10, buttonY)
+                _goFriendsOrderBtn.Location = New Point(_privateCheckoutBtn.Left - goWidth - 10, buttonY)
             End Sub
 
             Private Sub OnExternalDraftOrSessionChanged(sender As Object, e As EventArgs)
@@ -2601,17 +2617,18 @@ Namespace Features
 
                 If Not DrinkDraftHandoff.HasAuthenticatedOwner Then
                     _drafts = New List(Of ConfiguredDrinkDraft)()
-                    _infoLabel.Text = "Tidak ada akun aktif. Masuk ke akun terlebih dahulu untuk melihat atau mengelola draft pesanan."
+                    _infoLabel.Text = "Tidak ada akun aktif. Masuk ke akun terlebih dahulu untuk melihat, checkout pribadi, atau mengelola draft pesanan."
                     _totalLabel.Text = "Total draft siap kirim: 0 item | Estimasi subtotal: " & AppTheme.FormatRupiah(0D)
                     _clearAllBtn.Enabled = False
                     _removeBtn.Enabled = False
                     _goFriendsOrderBtn.Enabled = False
+                    _privateCheckoutBtn.Enabled = False
                     _summaryPreviewBox.Text = "Masuk ke akun terlebih dahulu untuk melihat draft pesanan."
                     Return
                 End If
 
                 Dim activeLabel = If(AppSession.CurrentUser IsNot Nothing, AppSession.CurrentUser.DisplayLabel, "Pengguna")
-                _infoLabel.Text = $"Akun aktif: {activeLabel}. Draft tersimpan sementara untuk diteruskan ke Friends Order Room (belum dikirim ke pesanan aktif)."
+                _infoLabel.Text = $"Akun aktif: {activeLabel}. Pilih 'Pesan Sendiri' untuk langsung mengirim pesanan pribadi ke Live Brew Tracker, atau 'Buka Friends Order' untuk pesanan grup."
 
                 _drafts = DrinkDraftHandoff.GetPendingDrafts()
                 Dim grandTotal As Decimal = 0D
@@ -2622,8 +2639,9 @@ Namespace Features
                 Next
 
                 _totalLabel.Text = $"Total draft siap kirim: {_drafts.Count} item | Estimasi subtotal: {AppTheme.FormatRupiah(grandTotal)}"
-                _clearAllBtn.Enabled = _drafts.Count > 0
-                _goFriendsOrderBtn.Enabled = _drafts.Count > 0
+                _clearAllBtn.Enabled = _drafts.Count > 0 AndAlso Not _isSubmittingPrivateOrder
+                _goFriendsOrderBtn.Enabled = _drafts.Count > 0 AndAlso Not _isSubmittingPrivateOrder
+                _privateCheckoutBtn.Enabled = _drafts.Count > 0 AndAlso Not _isSubmittingPrivateOrder
 
                 If _draftListBox.Items.Count > 0 Then
                     _draftListBox.SelectedIndex = _draftListBox.Items.Count - 1
@@ -2646,7 +2664,7 @@ Namespace Features
                     Return
                 End If
 
-                _removeBtn.Enabled = True
+                _removeBtn.Enabled = Not _isSubmittingPrivateOrder
                 _summaryPreviewBox.Text = FormatDraftSummary(_drafts(idx))
                 _summaryPreviewBox.SelectionStart = 0
                 _summaryPreviewBox.SelectionLength = 0
@@ -2719,6 +2737,7 @@ Namespace Features
             End Function
 
             Private Sub OnRemoveSelectedClick(sender As Object, e As EventArgs)
+                If _isSubmittingPrivateOrder Then Return
                 Dim idx = _draftListBox.SelectedIndex
                 If idx >= 0 AndAlso DrinkDraftHandoff.RemovePendingAt(idx) Then
                     ReloadDrafts()
@@ -2726,14 +2745,87 @@ Namespace Features
             End Sub
 
             Private Sub OnClearAllClick(sender As Object, e As EventArgs)
+                If _isSubmittingPrivateOrder Then Return
                 DrinkDraftHandoff.ClearPending()
                 ReloadDrafts()
             End Sub
 
             Private Sub OnGoFriendsOrderClick(sender As Object, e As EventArgs)
+                If _isSubmittingPrivateOrder Then Return
                 DialogResult = DialogResult.OK
                 Close()
                 FeatureRegistry.RequestNavigation(FeatureRegistry.FriendsOrderId)
+            End Sub
+
+            Protected Overrides Sub OnFormClosing(e As FormClosingEventArgs)
+                If _isSubmittingPrivateOrder Then
+                    e.Cancel = True
+                    Return
+                End If
+                MyBase.OnFormClosing(e)
+            End Sub
+
+            Private Async Sub OnPrivateCheckoutClick(sender As Object, e As EventArgs)
+                If _isSubmittingPrivateOrder OrElse _drafts.Count = 0 Then Return
+
+                Dim totalCups = _drafts.Sum(Function(d) Math.Max(0, d.Quantity))
+                Dim estSubtotal = _drafts.Sum(Function(d) Math.Max(0D, d.LineTotal))
+
+                Dim confirm = MessageBox.Show(
+                    Me,
+                    $"Kirim {_drafts.Count} baris pesanan ({totalCups} cup) sebagai pesanan pribadi sekarang?" & Environment.NewLine & Environment.NewLine &
+                    $"Estimasi subtotal: {AppTheme.FormatRupiah(estSubtotal)}" & Environment.NewLine &
+                    "Pembayaran simulasi awal: Kasir Simulasi (pending hingga dikonfirmasi staf).",
+                    "Konfirmasi Pesanan Pribadi",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button2)
+
+                If confirm <> DialogResult.Yes Then Return
+
+                _isSubmittingPrivateOrder = True
+                _privateCheckoutBtn.Text = "Mengirim..."
+                _privateCheckoutBtn.Enabled = False
+                _goFriendsOrderBtn.Enabled = False
+                _clearAllBtn.Enabled = False
+                _removeBtn.Enabled = False
+                _closeBtn.Enabled = False
+                _draftListBox.Enabled = False
+
+                Try
+                    Dim result = Await _privateOrderService.CreatePrivateOrderAsync(_drafts, "cashier_sim")
+                    DrinkDraftHandoff.ClearPending()
+                    If IsDisposed Then Return
+
+                    MessageBox.Show(
+                        Me,
+                        $"Pesanan pribadi berhasil dibuat dan masuk ke antrean Live Brew Tracker." & Environment.NewLine & Environment.NewLine &
+                        $"Nomor Order: {result.OrderNumber}" & Environment.NewLine &
+                        $"Status: {result.Status} | Total Server: {AppTheme.FormatRupiah(result.TotalAmount)}",
+                        "Pesanan Pribadi Terkirim",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information)
+
+                    _isSubmittingPrivateOrder = False
+                    DialogResult = DialogResult.OK
+                    Close()
+                    FeatureRegistry.RequestNavigation(FeatureRegistry.BrewTrackerId)
+                Catch ex As FriendsOrderException
+                    If IsDisposed Then Return
+                    Dim icon = If(ex.ErrorKind = FriendsOrderErrorKind.RpcNotDeployed, MessageBoxIcon.Warning, MessageBoxIcon.Error)
+                    MessageBox.Show(Me, ex.Message, "Pesanan Pribadi Gagal", MessageBoxButtons.OK, icon)
+                Catch ex As Exception
+                    If IsDisposed Then Return
+                    MessageBox.Show(Me, PrivateOrderService.MapException(ex).Message, "Pesanan Pribadi Gagal", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                Finally
+                    If Not IsDisposed Then
+                        _isSubmittingPrivateOrder = False
+                        _privateCheckoutBtn.Text = "Pesan Sendiri"
+                        _closeBtn.Enabled = True
+                        _draftListBox.Enabled = True
+                        ReloadDrafts()
+                    End If
+                End Try
             End Sub
 
             Protected Overrides Sub Dispose(disposing As Boolean)

@@ -56,6 +56,10 @@ Namespace Features
         Private ReadOnly _stateActionBtn As New Button()
         Private ReadOnly _submitRoomBtn As New Button()
         Private ReadOnly _trackOrderBtn As New Button()
+        Private ReadOnly _cancelRoomBtn As New Button()
+        Private ReadOnly _archiveRoomBtn As New Button()
+        Private ReadOnly _deleteRoomBtn As New Button()
+        Private ReadOnly _showArchivedCheckBox As New CheckBox()
 
         Private _myRooms As New List(Of OrderRoom)()
         Private _availableMenus As New List(Of Models.MenuItem)()
@@ -153,6 +157,44 @@ Namespace Features
             _trackOrderBtn.Width = AppTheme.MeasureButtonWidth(_trackOrderBtn.Text, AppTheme.FontBodyBold, 134, 24)
             AddHandler _trackOrderBtn.Click, Sub() FeatureRegistry.RequestNavigation(FeatureRegistry.BrewTrackerId)
             _roomHeaderCard.Controls.Add(_trackOrderBtn)
+
+            _cancelRoomBtn.Text = "Batalkan Room"
+            _cancelRoomBtn.Size = New Size(134, 30)
+            _cancelRoomBtn.TabIndex = 11
+            _cancelRoomBtn.Visible = False
+            AppTheme.StyleDangerButton(_cancelRoomBtn)
+            _cancelRoomBtn.Width = AppTheme.MeasureButtonWidth(_cancelRoomBtn.Text, AppTheme.FontBodyBold, 130, 24)
+            AddHandler _cancelRoomBtn.Click, AddressOf OnCancelRoomClick
+            _roomHeaderCard.Controls.Add(_cancelRoomBtn)
+
+            _archiveRoomBtn.Text = "Arsipkan Room"
+            _archiveRoomBtn.Size = New Size(138, 30)
+            _archiveRoomBtn.TabIndex = 12
+            _archiveRoomBtn.Visible = False
+            AppTheme.StyleSecondaryButton(_archiveRoomBtn)
+            _archiveRoomBtn.Width = AppTheme.MeasureButtonWidth(_archiveRoomBtn.Text, AppTheme.FontBodyBold, 134, 24)
+            AddHandler _archiveRoomBtn.Click, AddressOf OnArchiveRoomClick
+            _roomHeaderCard.Controls.Add(_archiveRoomBtn)
+
+            _deleteRoomBtn.Text = "Hapus Room"
+            _deleteRoomBtn.Size = New Size(124, 30)
+            _deleteRoomBtn.TabIndex = 13
+            _deleteRoomBtn.Visible = False
+            AppTheme.StyleDangerButton(_deleteRoomBtn)
+            _deleteRoomBtn.Width = AppTheme.MeasureButtonWidth(_deleteRoomBtn.Text, AppTheme.FontBodyBold, 120, 24)
+            AddHandler _deleteRoomBtn.Click, AddressOf OnDeleteRoomClick
+            _roomHeaderCard.Controls.Add(_deleteRoomBtn)
+
+            _showArchivedCheckBox.Text = "Tampilkan arsip"
+            _showArchivedCheckBox.AutoSize = True
+            _showArchivedCheckBox.Font = AppTheme.FontCaptionBold
+            _showArchivedCheckBox.ForeColor = AppTheme.TextSecondary
+            _showArchivedCheckBox.Location = New Point(16, 56)
+            _showArchivedCheckBox.Cursor = Cursors.Hand
+            _showArchivedCheckBox.TabIndex = 3
+            AddHandler _showArchivedCheckBox.CheckedChanged, AddressOf OnShowArchivedChanged
+            _roomsHeaderPanel.Height = 82
+            _roomsHeaderPanel.Controls.Add(_showArchivedCheckBox)
 
             _createRoomToggleBtn.Width = AppTheme.MeasureButtonWidth(_createRoomToggleBtn.Text, AppTheme.FontBodyBold, 124, 24)
             _joinRoomToggleBtn.Width = AppTheme.MeasureButtonWidth(_joinRoomToggleBtn.Text, AppTheme.FontBodyBold, 134, 24)
@@ -311,6 +353,45 @@ Namespace Features
             _overviewStatusTag.Left = Math.Max(120, _overviewRoleTag.Left - _overviewStatusTag.Width - 8)
             _overviewTitleLabel.Width = Math.Max(160, _overviewStatusTag.Left - 28)
             _lockedNoticeLabel.Width = availWidth - 32
+
+            Dim mgmtButtons As New List(Of Button)()
+            For Each btn In {_cancelRoomBtn, _archiveRoomBtn, _deleteRoomBtn}
+                If btn.Visible Then
+                    mgmtButtons.Add(btn)
+                End If
+            Next
+
+            Dim headerContentBottom = Math.Max(114, _overviewOrderNumberLabel.Bottom + 8)
+            If mgmtButtons.Count > 0 Then
+                Dim cursorX = 16
+                Dim cursorY = headerContentBottom + 2
+                Dim rowBottom = cursorY
+                For Each btn In mgmtButtons
+                    If cursorX > 16 AndAlso cursorX + btn.Width > availWidth - 16 Then
+                        cursorX = 16
+                        cursorY = rowBottom + 8
+                    End If
+                    btn.Location = New Point(cursorX, cursorY)
+                    rowBottom = Math.Max(rowBottom, btn.Bottom)
+                    cursorX = btn.Right + 8
+                Next
+                headerContentBottom = rowBottom + 8
+            End If
+
+            If _lockedNoticeLabel.Visible Then
+                _lockedNoticeLabel.Top = headerContentBottom
+                _roomHeaderCard.Height = _lockedNoticeLabel.Bottom + 12
+            Else
+                _roomHeaderCard.Height = Math.Max(128, headerContentBottom + 4)
+            End If
+
+            _addItemsCard.Top = _roomHeaderCard.Bottom + 12
+            If _addItemsCard.Visible Then
+                _membersSectionLabel.Top = _addItemsCard.Bottom + 16
+            Else
+                _membersSectionLabel.Top = _roomHeaderCard.Bottom + 16
+            End If
+            _membersItemsPanel.Top = _membersSectionLabel.Bottom + 8
 
             _importDraftsBtn.Left = Math.Max(16, availWidth - _importDraftsBtn.Width - 16)
             _handoffInfoLabel.Width = Math.Max(160, _importDraftsBtn.Left - 24)
@@ -502,7 +583,8 @@ Namespace Features
                 HideOverlay()
                 RenderMyRoomsList()
 
-                If _myRooms.Count = 0 Then
+                Dim visibleRooms = FriendsOrderService.FilterRoomsForDisplay(_myRooms, _showArchivedCheckBox.Checked)
+                If visibleRooms.Count = 0 Then
                     _selectedRoomId = String.Empty
                     _currentOverview = Nothing
                     DisposeRealtimeSubscription()
@@ -510,9 +592,9 @@ Namespace Features
                     RenderEmptyOverview()
                 Else
                     Dim keepCurrent = Not String.IsNullOrWhiteSpace(_selectedRoomId) AndAlso
-                                      _myRooms.Any(Function(r) String.Equals(r.Id, _selectedRoomId, StringComparison.OrdinalIgnoreCase))
+                                      visibleRooms.Any(Function(r) String.Equals(r.Id, _selectedRoomId, StringComparison.OrdinalIgnoreCase))
                     If Not keepCurrent Then
-                        _selectedRoomId = _myRooms(0).Id
+                        _selectedRoomId = visibleRooms(0).Id
                     End If
                     RenderMyRoomsList()
                     Await LoadSelectedRoomOverviewAsync(_selectedRoomId)
@@ -572,7 +654,8 @@ Namespace Features
         End Sub
 
         Private Sub RenderMyRoomsList()
-            _roomsCountLabel.Text = $"{_myRooms.Count} room"
+            Dim visibleRooms = FriendsOrderService.FilterRoomsForDisplay(_myRooms, _showArchivedCheckBox.Checked)
+            _roomsCountLabel.Text = $"{visibleRooms.Count} room"
             _roomsCountLabel.Left = Math.Max(_roomsHeadingLabel.Right + 8, _roomsHeaderPanel.ClientSize.Width - _roomsCountLabel.Width - 16)
 
             _roomsListPanel.SuspendLayout()
@@ -585,7 +668,8 @@ Namespace Features
 
                 Dim cardWidth = Math.Max(220, _roomsListPanel.ClientSize.Width - 28)
 
-                If _myRooms.Count = 0 Then
+                If visibleRooms.Count = 0 Then
+                    Dim hasArchivedOnly = _myRooms.Count > 0 AndAlso Not _showArchivedCheckBox.Checked
                     Dim emptyCard As New Panel With {
                         .Width = cardWidth,
                         .Height = 166,
@@ -595,14 +679,17 @@ Namespace Features
                     AddHandler emptyCard.Paint, AddressOf PaintCardBorder
 
                     Dim emptyTitle As New Label With {
-                        .Text = "Belum ada room",
+                        .Text = If(hasArchivedOnly, "Tidak ada room aktif", "Belum ada room"),
                         .Font = AppTheme.FontCardTitle,
                         .ForeColor = AppTheme.TextPrimary,
                         .Location = New Point(14, 14),
                         .AutoSize = True
                     }
                     Dim emptyDesc As New Label With {
-                        .Text = "Buat room baru untuk mengundang teman, atau masukkan kode undangan yang dibagikan host.",
+                        .Text = If(
+                            hasArchivedOnly,
+                            "Seluruh room Anda sudah diarsipkan. Centang 'Tampilkan arsip' di atas untuk membukanya lagi.",
+                            "Buat room baru untuk mengundang teman, atau masukkan kode undangan yang dibagikan host."),
                         .Font = AppTheme.FontCaption,
                         .ForeColor = AppTheme.TextSecondary,
                         .Location = New Point(14, 40),
@@ -630,7 +717,7 @@ Namespace Features
                 End If
 
                 Dim currentUserId = GetCurrentUserId()
-                For Each room In _myRooms
+                For Each room In visibleRooms
                     Dim capturedRoom = room
                     Dim isSelected = String.Equals(room.Id, _selectedRoomId, StringComparison.OrdinalIgnoreCase)
                     Dim isHost = room.IsHost(currentUserId)
@@ -687,7 +774,21 @@ Namespace Features
                         AppTheme.ApplyStatusTag(roleTag, "Anggota", AppTheme.TaupeTint, AppTheme.TaupeText)
                     End If
 
+                    Dim cardControls As New List(Of Control) From {titleLbl, codeLbl, statusTag, roleTag}
+                    roleTag.Left = statusTag.Left + statusTag.PreferredWidth + 6
+
                     Dim selectAction As Action = Sub() SelectRoom(capturedRoom.Id)
+
+                    If room.IsArchived Then
+                        Dim archivedTag As New Label With {
+                            .Location = New Point(roleTag.Left + roleTag.PreferredWidth + 6, 58),
+                            .Cursor = Cursors.Hand
+                        }
+                        AppTheme.ApplyStatusTag(archivedTag, "Arsip", AppTheme.TaupeTint, AppTheme.TaupeText)
+                        AddHandler archivedTag.Click, Sub() selectAction()
+                        cardControls.Add(archivedTag)
+                    End If
+
                     AddHandler card.Click, Sub() selectAction()
                     AddHandler titleLbl.Click, Sub() selectAction()
                     AddHandler codeLbl.Click, Sub() selectAction()
@@ -702,8 +803,7 @@ Namespace Features
                     AddHandler card.GotFocus, Sub() card.Invalidate()
                     AddHandler card.LostFocus, Sub() card.Invalidate()
 
-                    card.Controls.AddRange(New Control() {titleLbl, codeLbl, statusTag, roleTag})
-                    roleTag.Left = statusTag.Left + statusTag.PreferredWidth + 6
+                    card.Controls.AddRange(cardControls.ToArray())
                     _roomsListPanel.Controls.Add(card)
                 Next
             Finally
@@ -755,6 +855,9 @@ Namespace Features
             _lockRoomBtn.Visible = False
             _submitRoomBtn.Visible = False
             _trackOrderBtn.Visible = False
+            _cancelRoomBtn.Visible = False
+            _archiveRoomBtn.Visible = False
+            _deleteRoomBtn.Visible = False
             _lockedNoticeLabel.Visible = False
 
             _groupSummaryMetaLabel.Text = "0 anggota · 0 item"
@@ -808,6 +911,15 @@ Namespace Features
             _trackOrderBtn.Visible = snapshot.ParentOrder IsNot Nothing
             _trackOrderBtn.Enabled = snapshot.ParentOrder IsNot Nothing AndAlso Not _isMutating
 
+            _cancelRoomBtn.Visible = snapshot.CanCancelRoom
+            _cancelRoomBtn.Enabled = _cancelRoomBtn.Visible AndAlso Not _isMutating
+
+            _archiveRoomBtn.Visible = snapshot.CanArchiveRoom
+            _archiveRoomBtn.Enabled = _archiveRoomBtn.Visible AndAlso Not _isMutating
+
+            _deleteRoomBtn.Visible = snapshot.CanDeleteEmptyRoom
+            _deleteRoomBtn.Enabled = _deleteRoomBtn.Visible AndAlso Not _isMutating
+
             If room.IsLocked Then
                 _lockedNoticeLabel.Text = "Room dikunci oleh host. Anggota baru dan penambahan item telah dihentikan."
                 _lockedNoticeLabel.BackColor = AppTheme.WarningTint
@@ -817,6 +929,11 @@ Namespace Features
                 _lockedNoticeLabel.Text = "Room ini dibatalkan dan tidak menerima perubahan lagi."
                 _lockedNoticeLabel.BackColor = AppTheme.ErrorTint
                 _lockedNoticeLabel.ForeColor = AppTheme.ErrorText
+                _lockedNoticeLabel.Visible = True
+            ElseIf room.IsArchived Then
+                _lockedNoticeLabel.Text = "Room ini sudah diarsipkan. Riwayat pesanan dan transaksi tetap tersimpan aman."
+                _lockedNoticeLabel.BackColor = AppTheme.SageTint
+                _lockedNoticeLabel.ForeColor = AppTheme.SageText
                 _lockedNoticeLabel.Visible = True
             ElseIf room.IsSubmitted Then
                 _lockedNoticeLabel.Text = "Pesanan room ini sudah dikirim."
@@ -960,6 +1077,9 @@ Namespace Features
                         cursorY += 24
                     Else
                         For Each item In summary.Items
+                            Dim capturedItem = item
+                            Dim canDeleteItem = snapshot.CanDeleteOrderItem(item, currentUserId)
+
                             Dim itemRow As New Panel With {
                                 .Location = New Point(14, cursorY),
                                 .Width = cardWidth - 28,
@@ -980,7 +1100,27 @@ Namespace Features
                                 .ForeColor = AppTheme.TextPrimary,
                                 .AutoSize = True
                             }
-                            lineTotalLbl.Location = New Point(Math.Max(180, itemRow.Width - lineTotalLbl.PreferredWidth - 10), 6)
+
+                            Dim rowControls As New List(Of Control) From {itemTitle, lineTotalLbl}
+                            Dim metaRightReserve = 20
+
+                            If canDeleteItem Then
+                                Dim deleteBtn As New Button With {
+                                    .Text = "Hapus",
+                                    .Tag = "delete_item",
+                                    .Size = New Size(66, 24),
+                                    .Location = New Point(itemRow.Width - 66 - 8, 5),
+                                    .Enabled = Not _isMutating
+                                }
+                                AppTheme.StyleDangerButton(deleteBtn)
+                                deleteBtn.Font = AppTheme.FontCaptionBold
+                                AddHandler deleteBtn.Click, Sub() OnDeleteOrderItemClick(capturedItem)
+                                rowControls.Add(deleteBtn)
+                                lineTotalLbl.Location = New Point(Math.Max(160, deleteBtn.Left - lineTotalLbl.PreferredWidth - 10), 6)
+                                metaRightReserve = 90
+                            Else
+                                lineTotalLbl.Location = New Point(Math.Max(180, itemRow.Width - lineTotalLbl.PreferredWidth - 10), 6)
+                            End If
 
                             Dim metaParts As New List(Of String) From {
                                 $"Harga/unit: {AppTheme.FormatRupiah(unitTotal)}"
@@ -998,12 +1138,13 @@ Namespace Features
                                 .Font = AppTheme.FontCaption,
                                 .ForeColor = AppTheme.TextSecondary,
                                 .Location = New Point(10, 26),
-                                .Size = New Size(itemRow.Width - 20, 18),
+                                .Size = New Size(Math.Max(120, itemRow.Width - metaRightReserve), 18),
                                 .AutoEllipsis = True
                             }
+                            rowControls.Add(metaLbl)
 
                             itemRow.Height = 50
-                            itemRow.Controls.AddRange(New Control() {itemTitle, lineTotalLbl, metaLbl})
+                            itemRow.Controls.AddRange(rowControls.ToArray())
                             memberCard.Controls.Add(itemRow)
                             cursorY += itemRow.Height + 6
                         Next
@@ -1119,6 +1260,7 @@ Namespace Features
             _isMutating = True
             UpdateToolbarEnabledState()
             UpdateAddItemsEnabledState()
+            UpdateRoomActionButtonsState()
 
             Try
                 Await _service.LockRoomAsync(room.Id)
@@ -1140,6 +1282,7 @@ Namespace Features
                     _isMutating = False
                     UpdateToolbarEnabledState()
                     UpdateAddItemsEnabledState()
+                    UpdateRoomActionButtonsState()
                 End If
             End Try
         End Sub
@@ -1191,6 +1334,253 @@ Namespace Features
                     UpdateToolbarEnabledState()
                     UpdateAddItemsEnabledState()
                     _submitRoomBtn.Enabled = _currentOverview IsNot Nothing AndAlso _currentOverview.Room IsNot Nothing AndAlso _currentOverview.Room.IsLocked
+                    UpdateRoomActionButtonsState()
+                End If
+            End Try
+        End Sub
+
+        Private Sub OnShowArchivedChanged(sender As Object, e As EventArgs)
+            RenderMyRoomsList()
+            Dim visibleRooms = FriendsOrderService.FilterRoomsForDisplay(_myRooms, _showArchivedCheckBox.Checked)
+            If visibleRooms.Count = 0 Then
+                _selectedRoomId = String.Empty
+                _currentOverview = Nothing
+                DisposeRealtimeSubscription()
+                SetRealtimeStatus(FriendsRoomRealtimeState.Disconnected, "Belum ada room aktif.")
+                RenderEmptyOverview()
+            ElseIf Not visibleRooms.Any(Function(r) String.Equals(r.Id, _selectedRoomId, StringComparison.OrdinalIgnoreCase)) Then
+                SelectRoom(visibleRooms(0).Id)
+            End If
+        End Sub
+
+        Private Sub UpdateRoomActionButtonsState()
+            If _currentOverview Is Nothing Then
+                _lockRoomBtn.Enabled = False
+                _submitRoomBtn.Enabled = False
+                _trackOrderBtn.Enabled = False
+                _cancelRoomBtn.Enabled = False
+                _archiveRoomBtn.Enabled = False
+                _deleteRoomBtn.Enabled = False
+            Else
+                _lockRoomBtn.Enabled = _lockRoomBtn.Visible AndAlso _currentOverview.CanLockRoom AndAlso Not _isMutating
+                _submitRoomBtn.Enabled = _submitRoomBtn.Visible AndAlso _currentOverview.ParentOrder IsNot Nothing AndAlso Not _isMutating
+                _trackOrderBtn.Enabled = _trackOrderBtn.Visible AndAlso _currentOverview.ParentOrder IsNot Nothing AndAlso Not _isMutating
+                _cancelRoomBtn.Enabled = _cancelRoomBtn.Visible AndAlso _currentOverview.CanCancelRoom AndAlso Not _isMutating
+                _archiveRoomBtn.Enabled = _archiveRoomBtn.Visible AndAlso _currentOverview.CanArchiveRoom AndAlso Not _isMutating
+                _deleteRoomBtn.Enabled = _deleteRoomBtn.Visible AndAlso _currentOverview.CanDeleteEmptyRoom AndAlso Not _isMutating
+            End If
+
+            For Each memberCard As Control In _membersItemsPanel.Controls
+                For Each child As Control In memberCard.Controls
+                    For Each rowCtrl As Control In child.Controls
+                        If TypeOf rowCtrl Is Button AndAlso Equals(rowCtrl.Tag, "delete_item") Then
+                            rowCtrl.Enabled = Not _isMutating
+                        End If
+                    Next
+                Next
+            Next
+        End Sub
+
+        Private Async Sub OnDeleteOrderItemClick(item As BrewOrderItem)
+            If _isMutating OrElse _currentOverview Is Nothing OrElse _currentOverview.Room Is Nothing OrElse item Is Nothing Then Return
+
+            Dim room = _currentOverview.Room
+            Dim confirm = MessageBox.Show(
+                Me,
+                $"Hapus {item.Quantity}x {item.ItemNameSnapshot} ({AppTheme.FormatRupiah(item.LineTotal)}) dari pesanan Anda di room ini?" & Environment.NewLine & Environment.NewLine &
+                "Subtotal Anda dan total grup akan dihitung ulang otomatis.",
+                "Konfirmasi Hapus Item Pesanan",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2)
+
+            If confirm <> DialogResult.Yes Then Return
+
+            _isMutating = True
+            UpdateToolbarEnabledState()
+            UpdateAddItemsEnabledState()
+            UpdateRoomActionButtonsState()
+
+            Try
+                Dim result = Await _service.DeleteOwnOrderItemAsync(room.Id, item)
+                If IsDisposed Then Return
+
+                ShowBanner(
+                    $"Item '{item.ItemNameSnapshot}' berhasil dihapus. Total grup diperbarui menjadi {AppTheme.FormatRupiah(result.OrderTotalAmount)}.",
+                    BannerTone.Success)
+                _myRooms = Await _service.GetMyRoomsAsync()
+                If IsDisposed Then Return
+                RenderMyRoomsList()
+                Await LoadSelectedRoomOverviewAsync(room.Id)
+            Catch ex As FriendsOrderException
+                If IsDisposed Then Return
+                ShowBanner(ex.Message, BannerTone.[Error])
+            Catch ex As Exception
+                If IsDisposed Then Return
+                ShowBanner(FriendsOrderService.MapException(ex, "Gagal menghapus item pesanan.").Message, BannerTone.[Error])
+            Finally
+                If Not IsDisposed Then
+                    _isMutating = False
+                    UpdateToolbarEnabledState()
+                    UpdateAddItemsEnabledState()
+                    UpdateRoomActionButtonsState()
+                End If
+            End Try
+        End Sub
+
+        Private Async Sub OnCancelRoomClick(sender As Object, e As EventArgs)
+            If _isMutating OrElse _currentOverview Is Nothing OrElse _currentOverview.Room Is Nothing Then Return
+
+            Dim room = _currentOverview.Room
+            Dim confirm = MessageBox.Show(
+                Me,
+                $"Batalkan room '{room.Title}' ({room.RoomCode})?" & Environment.NewLine & Environment.NewLine &
+                "Room yang dibatalkan tidak lagi menerima anggota maupun item baru, namun riwayat pesanan yang sudah tercatat tetap disimpan.",
+                "Konfirmasi Batalkan Room",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2)
+
+            If confirm <> DialogResult.Yes Then Return
+
+            _isMutating = True
+            UpdateToolbarEnabledState()
+            UpdateAddItemsEnabledState()
+            UpdateRoomActionButtonsState()
+
+            Try
+                Await _service.CancelRoomAsync(room.Id)
+                If IsDisposed Then Return
+
+                ShowBanner($"Room '{room.Title}' berhasil dibatalkan.", BannerTone.Warning)
+                _myRooms = Await _service.GetMyRoomsAsync()
+                If IsDisposed Then Return
+                RenderMyRoomsList()
+                Await LoadSelectedRoomOverviewAsync(room.Id)
+            Catch ex As FriendsOrderException
+                If IsDisposed Then Return
+                ShowBanner(ex.Message, BannerTone.[Error])
+            Catch ex As Exception
+                If IsDisposed Then Return
+                ShowBanner(FriendsOrderService.MapException(ex, "Gagal membatalkan room.").Message, BannerTone.[Error])
+            Finally
+                If Not IsDisposed Then
+                    _isMutating = False
+                    UpdateToolbarEnabledState()
+                    UpdateAddItemsEnabledState()
+                    UpdateRoomActionButtonsState()
+                End If
+            End Try
+        End Sub
+
+        Private Async Sub OnArchiveRoomClick(sender As Object, e As EventArgs)
+            If _isMutating OrElse _currentOverview Is Nothing OrElse _currentOverview.Room Is Nothing Then Return
+
+            Dim room = _currentOverview.Room
+            Dim confirm = MessageBox.Show(
+                Me,
+                $"Arsipkan room '{room.Title}' ({room.RoomCode})?" & Environment.NewLine & Environment.NewLine &
+                "Room akan disembunyikan dari daftar room aktif tanpa menghapus riwayat pesanan atau transaksi poin.",
+                "Konfirmasi Arsipkan Room",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2)
+
+            If confirm <> DialogResult.Yes Then Return
+
+            _isMutating = True
+            UpdateToolbarEnabledState()
+            UpdateAddItemsEnabledState()
+            UpdateRoomActionButtonsState()
+
+            Try
+                Await _service.ArchiveRoomAsync(room.Id)
+                If IsDisposed Then Return
+
+                ShowBanner($"Room '{room.Title}' telah diarsipkan. Centang 'Tampilkan arsip' bila ingin melihatnya kembali.", BannerTone.Info)
+                _myRooms = Await _service.GetMyRoomsAsync()
+                If IsDisposed Then Return
+
+                Dim visibleRooms = FriendsOrderService.FilterRoomsForDisplay(_myRooms, _showArchivedCheckBox.Checked)
+                _selectedRoomId = If(visibleRooms.Count > 0, visibleRooms(0).Id, String.Empty)
+                RenderMyRoomsList()
+
+                If visibleRooms.Count = 0 Then
+                    _currentOverview = Nothing
+                    DisposeRealtimeSubscription()
+                    SetRealtimeStatus(FriendsRoomRealtimeState.Disconnected, "Belum ada room aktif.")
+                    RenderEmptyOverview()
+                Else
+                    Await LoadSelectedRoomOverviewAsync(_selectedRoomId)
+                End If
+            Catch ex As FriendsOrderException
+                If IsDisposed Then Return
+                ShowBanner(ex.Message, BannerTone.[Error])
+            Catch ex As Exception
+                If IsDisposed Then Return
+                ShowBanner(FriendsOrderService.MapException(ex, "Gagal mengarsipkan room.").Message, BannerTone.[Error])
+            Finally
+                If Not IsDisposed Then
+                    _isMutating = False
+                    UpdateToolbarEnabledState()
+                    UpdateAddItemsEnabledState()
+                    UpdateRoomActionButtonsState()
+                End If
+            End Try
+        End Sub
+
+        Private Async Sub OnDeleteRoomClick(sender As Object, e As EventArgs)
+            If _isMutating OrElse _currentOverview Is Nothing OrElse _currentOverview.Room Is Nothing Then Return
+
+            Dim room = _currentOverview.Room
+            Dim confirm = MessageBox.Show(
+                Me,
+                $"Hapus permanen room kosong '{room.Title}' ({room.RoomCode})?" & Environment.NewLine & Environment.NewLine &
+                "Tindakan ini tidak dapat dibatalkan dan hanya diizinkan karena room belum memiliki pesanan, item, atau anggota lain.",
+                "Konfirmasi Hapus Room Permanen",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2)
+
+            If confirm <> DialogResult.Yes Then Return
+
+            _isMutating = True
+            UpdateToolbarEnabledState()
+            UpdateAddItemsEnabledState()
+            UpdateRoomActionButtonsState()
+
+            Try
+                Await _service.DeleteEmptyRoomAsync(room.Id)
+                If IsDisposed Then Return
+
+                ShowBanner($"Room kosong '{room.Title}' berhasil dihapus permanen.", BannerTone.Info)
+                _myRooms = Await _service.GetMyRoomsAsync()
+                If IsDisposed Then Return
+
+                Dim visibleRooms = FriendsOrderService.FilterRoomsForDisplay(_myRooms, _showArchivedCheckBox.Checked)
+                _selectedRoomId = If(visibleRooms.Count > 0, visibleRooms(0).Id, String.Empty)
+                RenderMyRoomsList()
+
+                If visibleRooms.Count = 0 Then
+                    _currentOverview = Nothing
+                    DisposeRealtimeSubscription()
+                    SetRealtimeStatus(FriendsRoomRealtimeState.Disconnected, "Belum ada room aktif.")
+                    RenderEmptyOverview()
+                Else
+                    Await LoadSelectedRoomOverviewAsync(_selectedRoomId)
+                End If
+            Catch ex As FriendsOrderException
+                If IsDisposed Then Return
+                ShowBanner(ex.Message, BannerTone.[Error])
+            Catch ex As Exception
+                If IsDisposed Then Return
+                ShowBanner(FriendsOrderService.MapException(ex, "Gagal menghapus room kosong.").Message, BannerTone.[Error])
+            Finally
+                If Not IsDisposed Then
+                    _isMutating = False
+                    UpdateToolbarEnabledState()
+                    UpdateAddItemsEnabledState()
+                    UpdateRoomActionButtonsState()
                 End If
             End Try
         End Sub
@@ -1353,6 +1743,22 @@ Namespace Features
             Try
                 _myRooms = Await _service.GetMyRoomsAsync()
                 If IsDisposed Then Return
+
+                Dim visibleRooms = FriendsOrderService.FilterRoomsForDisplay(_myRooms, _showArchivedCheckBox.Checked)
+                If visibleRooms.Count = 0 Then
+                    _selectedRoomId = String.Empty
+                    _currentOverview = Nothing
+                    DisposeRealtimeSubscription()
+                    SetRealtimeStatus(FriendsRoomRealtimeState.Disconnected, "Belum ada room aktif.")
+                    RenderMyRoomsList()
+                    RenderEmptyOverview()
+                    Return
+                End If
+
+                If Not visibleRooms.Any(Function(r) String.Equals(r.Id, _selectedRoomId, StringComparison.OrdinalIgnoreCase)) Then
+                    _selectedRoomId = visibleRooms(0).Id
+                End If
+
                 RenderMyRoomsList()
                 Await LoadSelectedRoomOverviewAsync(_selectedRoomId)
             Catch

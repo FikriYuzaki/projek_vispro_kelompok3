@@ -39,9 +39,9 @@ Saat aplikasi berjalan, `AppConfig.Load()` pada `CuppaClub/Core/AppConfig.vb` me
 3. Environment variables (`CUPPACLUB_SUPABASE_URL` / `SUPABASE_URL` dan `CUPPACLUB_SUPABASE_ANON_KEY` / `SUPABASE_ANON_KEY`).
 4. `appsettings.json` di sebelah `CuppaClub.exe` (`AppContext.BaseDirectory`), sebagai konfigurasi bawaan hasil publish.
 
-## 4. Skema Database & Enam Migrasi Final
+## 4. Skema Database & Migrasi Production
 
-Untuk penyiapan atau audit skema database Supabase yang konsisten dengan build aplikasi saat ini, terapkan file SQL dalam `supabase/` dengan urutan persis berikut:
+Untuk penyiapan atau audit skema database Supabase yang konsisten dengan build aplikasi saat ini, urutan file SQL di `supabase/` adalah sebagai berikut:
 
 1. `supabase/schema.sql`
 2. `supabase/migrations/20261129032253_secure_order_rooms_rls_and_rpc.sql`
@@ -50,11 +50,18 @@ Untuk penyiapan atau audit skema database Supabase yang konsisten dengan build a
 5. `supabase/migrations/20261129032405_security_hardening.sql`
 6. `supabase/migrations/20261129040000_admin_staff_role_separation.sql`
 7. `supabase/migrations/20261129142000_restrict_orders_update_columns.sql`
-8. `supabase/seed_menu.sql` (seed katalog awal 8 menu & opsi kustomisasi)
+8. `supabase/migrations/20261129161913_seed_sweet_rewards_catalog_initial.sql` (sudah diterapkan di Production)
+9. `supabase/migrations/20261129180000_harden_orders_rooms_and_payment_rpc.sql` (sudah diterapkan di Production)
+10. `supabase/migrations/20261129181000_sweet_rewards_earn_redeem_reversal.sql` (sudah diterapkan di Production)
+11. `supabase/seed_menu.sql` (seed katalog awal 8 menu & opsi kustomisasi)
 
 Catatan:
-- `supabase/migrations/20261128_sweet_rewards_redeem_rpc.sql` digantikan oleh draft baru `supabase/migrations/20261129181000_sweet_rewards_earn_redeem_reversal.sql`.
-- Dua migrasi lanjutan tahap final (`supabase/migrations/20261129180000_harden_orders_rooms_and_payment_rpc.sql` dan `supabase/migrations/20261129181000_sweet_rewards_earn_redeem_reversal.sql`) sudah teruji di PostgreSQL 18 lokal ([verify_feature_completion_rollback.sql](../../supabase/tests/verify_feature_completion_rollback.sql)), dan **belum diterapkan ke Production**. Fitur penukaran poin tetap terkunci (`RewardsService.RedeemBackendApproved = False`).
+- `supabase/migrations/20261128_sweet_rewards_redeem_rpc.sql` telah digantikan oleh `supabase/migrations/20261129181000_sweet_rewards_earn_redeem_reversal.sql` yang sudah diterapkan di Production (bersama `20261129161913` dan `20261129180000`).
+- Dua migrasi lokal (dari 11 total) yang **belum diterapkan ke Production** dan menunggu persetujuan adalah:
+  1. `supabase/migrations/20261130010000_private_checkout_item_delete_and_room_management.sql` (sudah teruji di PostgreSQL 18 lokal via [verify_private_checkout_and_room_management_rollback.sql](../../supabase/tests/verify_private_checkout_and_room_management_rollback.sql)).
+  2. `supabase/migrations/20261130020000_revoke_redeem_reward_from_clients.sql` (mencabut privilege `EXECUTE` fungsi `redeem_reward(uuid, uuid)` dari `PUBLIC`, `anon`, dan `authenticated` agar selaras dengan kondisi backend Production).
+  Jangan menjalankan ulang `20261129161913`, `20261129180000`, maupun `20261129181000` di Production tanpa memeriksa `supabase_migrations.schema_migrations` terlebih dahulu.
+- Fitur penukaran poin sengaja dinonaktifkan baik di UI (`RewardsService.RedeemBackendApproved = False`) maupun pada privilege klien backend melalui migrasi pending `supabase/migrations/20261130020000_revoke_redeem_reward_from_clients.sql`.
 - Daftar aset foto menu asli terkompresi beserta lisensi dan pemetaan UUID tersedia di [MENU_PHOTO_CREDITS.md](../assets/MENU_PHOTO_CREDITS.md).
 
 ### Ringkasan Pembagian Role Produksi

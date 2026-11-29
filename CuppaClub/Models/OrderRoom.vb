@@ -46,6 +46,18 @@ Namespace Models
         <JsonIgnore(Condition:=JsonIgnoreCondition.WhenWritingNull)>
         Public Property SubmittedAt As DateTimeOffset?
 
+        <Column("archived_at", JsonIgnoreCondition.WhenWritingNull)>
+        <JsonPropertyName("archived_at")>
+        <JsonIgnore(Condition:=JsonIgnoreCondition.WhenWritingNull)>
+        Public Property ArchivedAt As DateTimeOffset?
+
+        <JsonIgnore>
+        Public ReadOnly Property IsArchived As Boolean
+            Get
+                Return ArchivedAt.HasValue
+            End Get
+        End Property
+
         <JsonIgnore>
         Public ReadOnly Property IsOpen As Boolean
             Get

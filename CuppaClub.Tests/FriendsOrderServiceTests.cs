@@ -156,7 +156,13 @@ public class FriendsOrderServiceTests
     [Theory]
     [InlineData("PGRST202 Could not find the function public.submit_room_order", FriendsOrderErrorKind.RpcNotDeployed, "submit_room_order")]
     [InlineData("PGRST202 Could not find the function public.join_room_by_code", FriendsOrderErrorKind.RpcNotDeployed, "join_room_by_code")]
+    [InlineData("PGRST202 Could not find the function public.delete_own_room_order_item", FriendsOrderErrorKind.RpcNotDeployed, "20261130010000")]
     [InlineData("forbidden_host_or_staff_only", FriendsOrderErrorKind.Unauthorized, "submit_room_order")]
+    [InlineData("forbidden_not_item_owner", FriendsOrderErrorKind.Unauthorized, "anggota lain")]
+    [InlineData("forbidden_host_only", FriendsOrderErrorKind.Unauthorized, "pemilik room")]
+    [InlineData("room_not_open", FriendsOrderErrorKind.RoomLocked, "tidak berstatus Open")]
+    [InlineData("room_order_not_completed", FriendsOrderErrorKind.InvalidInput, "Completed")]
+    [InlineData("room_has_related_orders", FriendsOrderErrorKind.InvalidInput, "tidak kosong")]
     [InlineData("invalid_room_status_transition", FriendsOrderErrorKind.InvalidInput, "Transisi status")]
     [InlineData("room_must_be_locked", FriendsOrderErrorKind.InvalidInput, "Kunci room")]
     [InlineData("empty_room_order", FriendsOrderErrorKind.InvalidInput, "minimal 1")]
@@ -236,6 +242,197 @@ public class FriendsOrderServiceTests
         Assert.Equal(1, dataSource.TotalOrderCountForRoom(created.Id));
     }
 
+    [Fact]
+    public async Task DeleteOwnOrderItem_RestrictsOwnershipAndStatus_AndRecalculatesSubtotalsAndGroupTotal()
+    {
+        var host = CreateUser("host-1", "Nisa");
+        var friend = CreateUser("member-2", "Habil");
+        var currentUser = host;
+
+        var dataSource = new FakeFriendsOrderDataSource(() => currentUser);
+        var service = new FriendsOrderService(dataSource, () => currentUser);
+
+        var room = await service.CreateRoomAsync("Hapus Item Test");
+        var hostItem = await service.AddDraftToRoomAsync(room.Id, new ConfiguredDrinkDraft
+        {
+            OwnerUserId = host.Id,
+            MenuItemId = "menu-1",
+            ItemNameSnapshot = "Caramel Oat Latte",
+            UnitBasePrice = 40000m,
+            Quantity = 1
+        });
+
+        currentUser = friend;
+        await service.JoinRoomByCodeAsync(room.RoomCode);
+        var friendItem = await service.AddDraftToRoomAsync(room.Id, new ConfiguredDrinkDraft
+        {
+            OwnerUserId = friend.Id,
+            MenuItemId = "menu-2",
+            ItemNameSnapshot = "Matcha Latte",
+            UnitBasePrice = 35000m,
+            Quantity = 2
+        });
+
+        var overviewBefore = await service.GetRoomOverviewAsync(room.Id);
+        Assert.Equal(110000m, overviewBefore.GroupTotal);
+        Assert.True(overviewBefore.CanDeleteOrderItem(friendItem, friend.Id));
+        Assert.False(overviewBefore.CanDeleteOrderItem(hostItem, friend.Id));
+
+        // Member cannot delete host's item.
+        var foreignDelEx = await Assert.ThrowsAsync<FriendsOrderException>(() =>
+            service.DeleteOwnOrderItemAsync(room.Id, hostItem));
+        Assert.Equal(FriendsOrderErrorKind.Unauthorized, foreignDelEx.ErrorKind);
+
+        // Host cannot delete member's item.
+        currentUser = host;
+        var hostDelMemberEx = await Assert.ThrowsAsync<FriendsOrderException>(() =>
+            service.DeleteOwnOrderItemAsync(room.Id, friendItem));
+        Assert.Equal(FriendsOrderErrorKind.Unauthorized, hostDelMemberEx.ErrorKind);
+
+        // Member deletes own item while open -> subtotals & group total recalculate cleanly.
+        currentUser = friend;
+        var deleted = await service.DeleteOwnOrderItemAsync(room.Id, friendItem);
+        Assert.Equal(friendItem.Id, deleted.DeletedItemId);
+        Assert.Equal(1, deleted.RemainingItemCount);
+        Assert.Equal(40000m, deleted.OrderTotalAmount);
+
+        var overviewAfter = await service.GetRoomOverviewAsync(room.Id);
+        Assert.Equal(40000m, overviewAfter.GroupTotal);
+        Assert.Equal(40000m, overviewAfter.MemberSummaries.First(s => s.MemberUserId == host.Id).Subtotal);
+        Assert.Equal(0m, overviewAfter.MemberSummaries.First(s => s.MemberUserId == friend.Id).Subtotal);
+
+        // Once host locks the room, host can no longer delete their own item.
+        currentUser = host;
+        await service.LockRoomAsync(room.Id);
+        var overviewLocked = await service.GetRoomOverviewAsync(room.Id);
+        Assert.False(overviewLocked.CanDeleteOrderItem(hostItem, host.Id));
+        var lockedDelEx = await Assert.ThrowsAsync<FriendsOrderException>(() =>
+            service.DeleteOwnOrderItemAsync(room.Id, hostItem));
+        Assert.Equal(FriendsOrderErrorKind.RoomLocked, lockedDelEx.ErrorKind);
+    }
+
+    [Fact]
+    public async Task DeleteOwnOrderItem_LastItemRecalculatesGroupTotalToZero_AndBlocksLockRoom()
+    {
+        var host = CreateUser("host-1", "Nisa");
+        var currentUser = host;
+
+        var dataSource = new FakeFriendsOrderDataSource(() => currentUser);
+        var service = new FriendsOrderService(dataSource, () => currentUser);
+
+        var room = await service.CreateRoomAsync("Hapus Item Terakhir");
+        var onlyItem = await service.AddDraftToRoomAsync(room.Id, new ConfiguredDrinkDraft
+        {
+            OwnerUserId = host.Id,
+            MenuItemId = "menu-1",
+            ItemNameSnapshot = "Caramel Oat Latte",
+            UnitBasePrice = 42000m,
+            Quantity = 1
+        });
+
+        var deleted = await service.DeleteOwnOrderItemAsync(room.Id, onlyItem);
+        Assert.Equal(onlyItem.Id, deleted.DeletedItemId);
+        Assert.Equal(0, deleted.RemainingItemCount);
+        Assert.Equal(0m, deleted.OrderSubtotal);
+        Assert.Equal(0m, deleted.OrderTotalAmount);
+
+        var overviewAfter = await service.GetRoomOverviewAsync(room.Id);
+        Assert.Equal(0m, overviewAfter.GroupTotal);
+        Assert.Equal(0, overviewAfter.TotalItemCount);
+
+        var lockEx = await Assert.ThrowsAsync<FriendsOrderException>(() => service.LockRoomAsync(room.Id));
+        Assert.Equal(FriendsOrderErrorKind.InvalidInput, lockEx.ErrorKind);
+    }
+
+    [Fact]
+    public async Task RoomManagement_CancelArchiveAndDeleteEmpty_EnforcesRulesAndPreservesHistory()
+    {
+        var host = CreateUser("host-1", "Nisa");
+        var friend = CreateUser("member-2", "Habil");
+        var currentUser = host;
+
+        var dataSource = new FakeFriendsOrderDataSource(() => currentUser);
+        var service = new FriendsOrderService(dataSource, () => currentUser);
+
+        // 1. Empty room created by host can be deleted permanently only while no order & no other member.
+        var emptyRoom = await service.CreateRoomAsync("Empty Deletable");
+        var emptyOverview = await service.GetRoomOverviewAsync(emptyRoom.Id);
+        Assert.True(emptyOverview.CanDeleteEmptyRoom);
+        Assert.True(emptyOverview.CanCancelRoom);
+        Assert.False(emptyOverview.CanArchiveRoom);
+
+        currentUser = friend;
+        await service.JoinRoomByCodeAsync(emptyRoom.RoomCode);
+        var nonHostDeleteEx = await Assert.ThrowsAsync<FriendsOrderException>(() => service.DeleteEmptyRoomAsync(emptyRoom.Id));
+        Assert.Equal(FriendsOrderErrorKind.Unauthorized, nonHostDeleteEx.ErrorKind);
+
+        currentUser = host;
+        var hasMemberDeleteEx = await Assert.ThrowsAsync<FriendsOrderException>(() => service.DeleteEmptyRoomAsync(emptyRoom.Id));
+        Assert.Equal(FriendsOrderErrorKind.InvalidInput, hasMemberDeleteEx.ErrorKind);
+
+        var trulyEmptyRoom = await service.CreateRoomAsync("Truly Empty");
+        var deleteEmptyRes = await service.DeleteEmptyRoomAsync(trulyEmptyRoom.Id);
+        Assert.Equal(trulyEmptyRoom.Id, deleteEmptyRes.DeletedRoomId);
+        Assert.DoesNotContain(await service.GetMyRoomsAsync(), r => r.Id == trulyEmptyRoom.Id);
+
+        // 2. Open room with an order can be cancelled by host, preserves its order row, and CANNOT be permanently deleted.
+        var cancelRoom = await service.CreateRoomAsync("Cancelable Room");
+        await service.AddDraftToRoomAsync(cancelRoom.Id, new ConfiguredDrinkDraft
+        {
+            OwnerUserId = host.Id,
+            MenuItemId = "menu-1",
+            ItemNameSnapshot = "Caramel Oat Latte",
+            UnitBasePrice = 42000m,
+            Quantity = 1
+        });
+        currentUser = friend;
+        var nonHostCancelEx = await Assert.ThrowsAsync<FriendsOrderException>(() => service.CancelRoomAsync(cancelRoom.Id));
+        Assert.Equal(FriendsOrderErrorKind.Unauthorized, nonHostCancelEx.ErrorKind);
+
+        currentUser = host;
+        var cancelRes = await service.CancelRoomAsync(cancelRoom.Id);
+        Assert.Equal("cancelled", cancelRes.Status);
+        Assert.Equal(1, dataSource.TotalOrderCountForRoom(cancelRoom.Id));
+
+        var deleteCancelledWithOrderEx = await Assert.ThrowsAsync<FriendsOrderException>(() => service.DeleteEmptyRoomAsync(cancelRoom.Id));
+        Assert.Equal(FriendsOrderErrorKind.InvalidInput, deleteCancelledWithOrderEx.ErrorKind);
+
+        // 3. Submitted room can only be archived after parent order reaches Completed, and archive filter hides it by default.
+        var archivableRoom = await service.CreateRoomAsync("Archive Target");
+        await service.AddDraftToRoomAsync(archivableRoom.Id, new ConfiguredDrinkDraft
+        {
+            OwnerUserId = host.Id,
+            MenuItemId = "menu-1",
+            ItemNameSnapshot = "Caramel Oat Latte",
+            UnitBasePrice = 42000m,
+            Quantity = 1
+        });
+        await service.LockRoomAsync(archivableRoom.Id);
+        await service.SubmitRoomOrderAsync(archivableRoom.Id);
+
+        var archiveBeforeCompletedEx = await Assert.ThrowsAsync<FriendsOrderException>(() => service.ArchiveRoomAsync(archivableRoom.Id));
+        Assert.Equal(FriendsOrderErrorKind.InvalidInput, archiveBeforeCompletedEx.ErrorKind);
+
+        dataSource.SetRoomOrderStatus(archivableRoom.Id, "Completed");
+        var completedOverview = await service.GetRoomOverviewAsync(archivableRoom.Id);
+        Assert.True(completedOverview.CanArchiveRoom);
+
+        var archivedRes = await service.ArchiveRoomAsync(archivableRoom.Id);
+        Assert.NotNull(archivedRes.ArchivedAt);
+        Assert.False(archivedRes.AlreadyArchived);
+        Assert.Equal(1, dataSource.TotalOrderCountForRoom(archivableRoom.Id));
+
+        var repeatArchivedRes = await service.ArchiveRoomAsync(archivableRoom.Id);
+        Assert.True(repeatArchivedRes.AlreadyArchived);
+        Assert.Equal(archivedRes.ArchivedAt, repeatArchivedRes.ArchivedAt);
+
+        var allMyRooms = await service.GetMyRoomsAsync();
+        var activeOnly = FriendsOrderService.FilterRoomsForDisplay(allMyRooms, includeArchived: false);
+        var withArchived = FriendsOrderService.FilterRoomsForDisplay(allMyRooms, includeArchived: true);
+        Assert.DoesNotContain(activeOnly, r => r.Id == archivableRoom.Id);
+        Assert.Contains(withArchived, r => r.Id == archivableRoom.Id);
+    }
+
     private sealed class FakeFriendsOrderDataSource : IFriendsOrderDataSource
     {
         private readonly Func<UserProfile> _userProvider;
@@ -262,6 +459,12 @@ public class FriendsOrderServiceTests
 
         public int TotalOrderCountForRoom(string roomId) =>
             _orders.Count(o => string.Equals(o.RoomId, roomId, StringComparison.OrdinalIgnoreCase));
+
+        public void SetRoomOrderStatus(string roomId, string status)
+        {
+            var order = _orders.First(o => string.Equals(o.RoomId, roomId, StringComparison.OrdinalIgnoreCase));
+            order.Status = status;
+        }
 
         public bool IsConfigured => true;
 
@@ -399,6 +602,82 @@ public class FriendsOrderServiceTests
                 ItemCount = orderItems.Sum(i => i.Quantity),
                 TotalAmount = order.TotalAmount,
                 AlreadySubmitted = alreadySubmitted
+            });
+        }
+
+        public Task<DeleteRoomOrderItemResult> DeleteOwnRoomOrderItemRpcAsync(string orderItemId)
+        {
+            var caller = _userProvider();
+            var item = _items.First(i => i.Id == orderItemId);
+            var order = _orders.First(o => o.Id == item.OrderId);
+            var room = _rooms.First(r => r.Id == order.RoomId);
+
+            if (!room.IsOpen)
+                throw new FriendsOrderException(FriendsOrderErrorKind.RoomLocked, "room_not_open");
+            if (!string.Equals(item.MemberUserId, caller.Id, StringComparison.OrdinalIgnoreCase))
+                throw new FriendsOrderException(FriendsOrderErrorKind.Unauthorized, "forbidden_not_item_owner");
+
+            _items.Remove(item);
+            var orderItems = _items.Where(i => i.OrderId == order.Id).ToList();
+            order.Subtotal = orderItems.Sum(i => i.LineTotal);
+            order.TotalAmount = Math.Max(0m, order.Subtotal - order.DiscountAmount);
+
+            return Task.FromResult(new DeleteRoomOrderItemResult
+            {
+                DeletedItemId = item.Id,
+                OrderId = order.Id,
+                RoomId = room.Id,
+                RemainingItemCount = orderItems.Sum(i => i.Quantity),
+                OrderSubtotal = order.Subtotal,
+                OrderTotalAmount = order.TotalAmount
+            });
+        }
+
+        public Task<CancelRoomResult> CancelRoomRpcAsync(string roomId)
+        {
+            var room = _rooms.First(r => r.Id == roomId);
+            room.Status = "cancelled";
+            var order = _orders.FirstOrDefault(o => o.RoomId == roomId);
+            if (order is not null && order.PaymentStatus == "pending")
+            {
+                order.PaymentStatus = "cancelled";
+            }
+
+            return Task.FromResult(new CancelRoomResult
+            {
+                RoomId = room.Id,
+                Status = room.Status,
+                CancelledOrderId = order?.Id ?? string.Empty
+            });
+        }
+
+        public Task<ArchiveRoomResult> ArchiveRoomRpcAsync(string roomId)
+        {
+            var room = _rooms.First(r => r.Id == roomId);
+            var alreadyArchived = room.ArchivedAt.HasValue;
+            if (!alreadyArchived)
+            {
+                room.ArchivedAt = DateTimeOffset.UtcNow;
+            }
+
+            return Task.FromResult(new ArchiveRoomResult
+            {
+                RoomId = room.Id,
+                Status = room.Status,
+                ArchivedAt = room.ArchivedAt,
+                AlreadyArchived = alreadyArchived
+            });
+        }
+
+        public Task<DeleteEmptyRoomResult> DeleteEmptyRoomRpcAsync(string roomId)
+        {
+            var room = _rooms.First(r => r.Id == roomId);
+            _members.RemoveAll(m => m.RoomId == roomId);
+            _rooms.Remove(room);
+            return Task.FromResult(new DeleteEmptyRoomResult
+            {
+                DeletedRoomId = room.Id,
+                RoomCode = room.RoomCode
             });
         }
 
