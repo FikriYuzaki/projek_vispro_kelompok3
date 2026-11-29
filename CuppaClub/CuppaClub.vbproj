@@ -18,17 +18,41 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Update="Features\BrewTrackerControl.vb">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Features\BrewTrackerControl.Designer.vb">
+      <DependentUpon>BrewTrackerControl.vb</DependentUpon>
+    </Compile>
     <Compile Update="Features\ComingSoonControl.vb">
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Update="Features\ComingSoonControl.Designer.vb">
       <DependentUpon>ComingSoonControl.vb</DependentUpon>
     </Compile>
+    <Compile Update="Features\DrinkCreatorControl.vb">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Features\DrinkCreatorControl.Designer.vb">
+      <DependentUpon>DrinkCreatorControl.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Features\FriendsOrderControl.vb">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Features\FriendsOrderControl.Designer.vb">
+      <DependentUpon>FriendsOrderControl.vb</DependentUpon>
+    </Compile>
     <Compile Update="Features\MenuGalleryControl.vb">
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Update="Features\MenuGalleryControl.Designer.vb">
       <DependentUpon>MenuGalleryControl.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Features\SweetRewardsControl.vb">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Update="Features\SweetRewardsControl.Designer.vb">
+      <DependentUpon>SweetRewardsControl.vb</DependentUpon>
     </Compile>
     <Compile Update="Forms\FrmMain.vb">
       <SubType>Form</SubType>

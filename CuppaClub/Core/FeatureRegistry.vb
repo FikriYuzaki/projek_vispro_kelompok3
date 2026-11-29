@@ -55,7 +55,8 @@ Namespace Core
                 .Id = "friends-order",
                 .DisplayName = "Friends Order Room",
                 .Owner = "Nisa",
-                .Status = FeatureStatus.ComingSoon,
+                .Status = FeatureStatus.Available,
+                .CreateView = Function() New FriendsOrderControl(),
                 .Summary = "Room pemesanan kelompok dengan kode bergabung, keranjang bersama per anggota, aturan penguncian room, dan sinkronisasi langsung.",
                 .PlannedItems = {
                     "Pembuatan room dan bergabung via kode room",
@@ -80,7 +81,8 @@ Namespace Core
                 .Id = "sweet-rewards",
                 .DisplayName = "Sweet Rewards Club",
                 .Owner = "Visel",
-                .Status = FeatureStatus.ComingSoon,
+                .Status = FeatureStatus.Available,
+                .CreateView = Function() New SweetRewardsControl(),
                 .Summary = "Saldo poin loyalitas, katalog reward yang dapat ditukar, validasi saldo/stok, dan ledger riwayat poin yang dapat diaudit.",
                 .PlannedItems = {
                     "Saldo poin pelanggan dari transaksi yang memenuhi syarat",

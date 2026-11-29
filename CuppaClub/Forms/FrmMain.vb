@@ -98,15 +98,16 @@ Public Class FrmMain
 
         _contentHost.SuspendLayout()
         Try
+            If previousView IsNot Nothing Then
+                ' Hide and dispose before detaching from _contentHost so child SplitContainers do not repaint during unparenting.
+                previousView.Visible = False
+                previousView.Dispose()
+            End If
             _contentHost.Controls.Clear()
             _contentHost.Controls.Add(nextView)
         Finally
             _contentHost.ResumeLayout(True)
         End Try
-
-        If previousView IsNot Nothing Then
-            previousView.Dispose()
-        End If
     End Sub
 
     Private Sub OnOpenConfigClick(sender As Object, e As EventArgs)
