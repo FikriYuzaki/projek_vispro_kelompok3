@@ -21,6 +21,14 @@ Namespace Core
     End Class
 
     Public NotInheritable Class FeatureRegistry
+        Public Const MenuGalleryId As String = "menu-gallery"
+        Public Const DrinkCreatorId As String = "drink-creator"
+        Public Const FriendsOrderId As String = "friends-order"
+        Public Const BrewTrackerId As String = "brew-tracker"
+        Public Const SweetRewardsId As String = "sweet-rewards"
+
+        Public Shared Event NavigationRequested(featureId As String)
+
         Private Sub New()
         End Sub
 
@@ -97,6 +105,17 @@ Namespace Core
                 Return FeatureList
             End Get
         End Property
+
+        Public Shared Function FindFeatureById(featureId As String) As FeatureDefinition
+            If String.IsNullOrWhiteSpace(featureId) Then Return Nothing
+            Return FeatureList.FirstOrDefault(
+                Function(f) String.Equals(f.Id, featureId.Trim(), StringComparison.OrdinalIgnoreCase))
+        End Function
+
+        Public Shared Sub RequestNavigation(featureId As String)
+            If String.IsNullOrWhiteSpace(featureId) Then Return
+            RaiseEvent NavigationRequested(featureId.Trim())
+        End Sub
 
         Public Shared Function StatusLabel(status As FeatureStatus) As String
             Select Case status

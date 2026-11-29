@@ -2444,6 +2444,7 @@ Namespace Features
             Private ReadOnly _totalLabel As New Label()
             Private ReadOnly _removeBtn As New Button()
             Private ReadOnly _clearAllBtn As New Button()
+            Private ReadOnly _goFriendsOrderBtn As New Button()
             Private ReadOnly _closeBtn As New Button()
             Private _drafts As New List(Of ConfiguredDrinkDraft)()
 
@@ -2453,7 +2454,7 @@ Namespace Features
                 StartPosition = FormStartPosition.CenterParent
                 MaximizeBox = False
                 MinimizeBox = False
-                ClientSize = New Size(680, 486)
+                ClientSize = New Size(760, 486)
                 BackColor = AppTheme.CanvasCream
                 Font = AppTheme.FontBody
                 ForeColor = AppTheme.TextPrimary
@@ -2472,7 +2473,7 @@ Namespace Features
                 _infoLabel.Font = AppTheme.FontCaption
                 _infoLabel.ForeColor = AppTheme.TextSecondary
                 _infoLabel.Location = New Point(20, 40)
-                _infoLabel.Size = New Size(640, 34)
+                _infoLabel.Size = New Size(720, 34)
                 _infoLabel.TabIndex = 1
 
                 _draftListBox.Location = New Point(20, 80)
@@ -2495,7 +2496,7 @@ Namespace Features
                 }
 
                 _summaryPreviewBox.Location = New Point(316, 100)
-                _summaryPreviewBox.Size = New Size(344, 274)
+                _summaryPreviewBox.Size = New Size(424, 274)
                 _summaryPreviewBox.Multiline = True
                 _summaryPreviewBox.ReadOnly = True
                 _summaryPreviewBox.ScrollBars = ScrollBars.Vertical
@@ -2525,10 +2526,17 @@ Namespace Features
                 AttachButtonFocusIndicator(_clearAllBtn)
                 AddHandler _clearAllBtn.Click, AddressOf OnClearAllClick
 
+                _goFriendsOrderBtn.Text = "Buka Friends Order"
+                _goFriendsOrderBtn.TabIndex = 8
+                AppTheme.StylePrimaryButton(_goFriendsOrderBtn)
+                AttachButtonFocusIndicator(_goFriendsOrderBtn)
+                AttachButtonEnabledStyle(_goFriendsOrderBtn, isPrimary:=True)
+                AddHandler _goFriendsOrderBtn.Click, AddressOf OnGoFriendsOrderClick
+
                 _closeBtn.Text = "Tutup"
                 _closeBtn.DialogResult = DialogResult.Cancel
-                _closeBtn.TabIndex = 8
-                AppTheme.StylePrimaryButton(_closeBtn)
+                _closeBtn.TabIndex = 9
+                AppTheme.StyleSecondaryButton(_closeBtn)
                 AttachButtonFocusIndicator(_closeBtn)
 
                 LayoutFooterButtons()
@@ -2542,6 +2550,7 @@ Namespace Features
                     _totalLabel,
                     _removeBtn,
                     _clearAllBtn,
+                    _goFriendsOrderBtn,
                     _closeBtn
                 })
 
@@ -2554,22 +2563,28 @@ Namespace Features
                 Dim buttonY = ClientSize.Height - 54
 
                 _removeBtn.Padding = New Padding(12, 0, 12, 0)
-                Dim removeWidth = Math.Max(156, TextRenderer.MeasureText(_removeBtn.Text, _removeBtn.Font).Width + 36)
+                Dim removeWidth = Math.Max(148, TextRenderer.MeasureText(_removeBtn.Text, _removeBtn.Font).Width + 32)
                 _removeBtn.MinimumSize = New Size(removeWidth, 36)
                 _removeBtn.Size = New Size(removeWidth, 36)
                 _removeBtn.Location = New Point(20, buttonY)
 
                 _clearAllBtn.Padding = New Padding(12, 0, 12, 0)
-                Dim clearWidth = Math.Max(184, TextRenderer.MeasureText(_clearAllBtn.Text, _clearAllBtn.Font).Width + 36)
+                Dim clearWidth = Math.Max(172, TextRenderer.MeasureText(_clearAllBtn.Text, _clearAllBtn.Font).Width + 32)
                 _clearAllBtn.MinimumSize = New Size(clearWidth, 36)
                 _clearAllBtn.Size = New Size(clearWidth, 36)
-                _clearAllBtn.Location = New Point(_removeBtn.Right + 12, buttonY)
+                _clearAllBtn.Location = New Point(_removeBtn.Right + 10, buttonY)
 
                 _closeBtn.Padding = New Padding(12, 0, 12, 0)
-                Dim closeWidth = Math.Max(116, TextRenderer.MeasureText(_closeBtn.Text, _closeBtn.Font).Width + 36)
+                Dim closeWidth = Math.Max(104, TextRenderer.MeasureText(_closeBtn.Text, _closeBtn.Font).Width + 32)
                 _closeBtn.MinimumSize = New Size(closeWidth, 36)
                 _closeBtn.Size = New Size(closeWidth, 36)
                 _closeBtn.Location = New Point(ClientSize.Width - closeWidth - 20, buttonY)
+
+                _goFriendsOrderBtn.Padding = New Padding(12, 0, 12, 0)
+                Dim goWidth = Math.Max(178, TextRenderer.MeasureText(_goFriendsOrderBtn.Text, _goFriendsOrderBtn.Font).Width + 32)
+                _goFriendsOrderBtn.MinimumSize = New Size(goWidth, 36)
+                _goFriendsOrderBtn.Size = New Size(goWidth, 36)
+                _goFriendsOrderBtn.Location = New Point(_closeBtn.Left - goWidth - 10, buttonY)
             End Sub
 
             Private Sub OnExternalDraftOrSessionChanged(sender As Object, e As EventArgs)
@@ -2590,6 +2605,7 @@ Namespace Features
                     _totalLabel.Text = "Total draft siap kirim: 0 item | Estimasi subtotal: " & AppTheme.FormatRupiah(0D)
                     _clearAllBtn.Enabled = False
                     _removeBtn.Enabled = False
+                    _goFriendsOrderBtn.Enabled = False
                     _summaryPreviewBox.Text = "Masuk ke akun terlebih dahulu untuk melihat draft pesanan."
                     Return
                 End If
@@ -2607,6 +2623,7 @@ Namespace Features
 
                 _totalLabel.Text = $"Total draft siap kirim: {_drafts.Count} item | Estimasi subtotal: {AppTheme.FormatRupiah(grandTotal)}"
                 _clearAllBtn.Enabled = _drafts.Count > 0
+                _goFriendsOrderBtn.Enabled = _drafts.Count > 0
 
                 If _draftListBox.Items.Count > 0 Then
                     _draftListBox.SelectedIndex = _draftListBox.Items.Count - 1
@@ -2711,6 +2728,12 @@ Namespace Features
             Private Sub OnClearAllClick(sender As Object, e As EventArgs)
                 DrinkDraftHandoff.ClearPending()
                 ReloadDrafts()
+            End Sub
+
+            Private Sub OnGoFriendsOrderClick(sender As Object, e As EventArgs)
+                DialogResult = DialogResult.OK
+                Close()
+                FeatureRegistry.RequestNavigation(FeatureRegistry.FriendsOrderId)
             End Sub
 
             Protected Overrides Sub Dispose(disposing As Boolean)

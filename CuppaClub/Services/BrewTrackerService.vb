@@ -4,7 +4,9 @@ Option Explicit On
 Imports System
 Imports System.Collections.Generic
 Imports System.Linq
+Imports System.Text.Json
 Imports System.Threading.Tasks
+Imports CuppaClub.Core
 Imports Supabase.Postgrest
 Imports Supabase.Postgrest.Models
 Imports Supabase.Realtime.Exceptions
@@ -148,17 +150,73 @@ Namespace Services
 
         ' Token pembatalan 15 detik: request HTTP benar-benar dihentikan saat timeout,
         ' tidak hanya berhenti ditunggu oleh WaitAsync.
-        Private Shared Function TimeoutToken() As System.Threading.CancellationToken
-            Return New System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15)).Token
+        Private Shared Function CreateTimeoutCts() As System.Threading.CancellationTokenSource
+            Return New System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15))
+        End Function
+
+        Public Shared Function FilterOrdersForStaffQueue(
+            orders As IEnumerable(Of Models.BrewOrder),
+            roomStatusesById As IDictionary(Of String, String)
+        ) As List(Of Models.BrewOrder)
+            If orders Is Nothing Then Return New List(Of Models.BrewOrder)()
+
+            Dim result As New List(Of Models.BrewOrder)()
+            For Each order In orders
+                If order Is Nothing Then Continue For
+
+                If String.IsNullOrWhiteSpace(order.RoomId) Then
+                    result.Add(order)
+                    Continue For
+                End If
+
+                Dim status As String = Nothing
+                If roomStatusesById IsNot Nothing AndAlso
+                   roomStatusesById.TryGetValue(order.RoomId.Trim(), status) AndAlso
+                   String.Equals(If(status, String.Empty).Trim(), "submitted", StringComparison.OrdinalIgnoreCase) Then
+                    result.Add(order)
+                End If
+            Next
+            Return result
         End Function
 
         ' 1. Mengambil semua order yang dapat diakses user
         Public Shared Async Function GetOrdersAsync() As Task(Of List(Of Models.BrewOrder))
             Dim client = Await SupabaseClientProvider.GetClientAsync().WaitAsync(TimeSpan.FromSeconds(15))
 
-            Dim response = Await client.From(Of Models.BrewOrder)().Get(TimeoutToken()).WaitAsync(TimeSpan.FromSeconds(15))
+            Dim orders As List(Of Models.BrewOrder)
+            Using cts = CreateTimeoutCts()
+                Dim response = Await client.From(Of Models.BrewOrder)().Get(cts.Token).WaitAsync(TimeSpan.FromSeconds(15))
+                orders = If(response?.Models, New List(Of Models.BrewOrder)())
+            End Using
 
-            Return response.Models
+            If AppSession.IsStaff AndAlso orders.Count > 0 Then
+                Dim roomIds = orders.
+                    Where(Function(o) o IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(o.RoomId)).
+                    Select(Function(o) o.RoomId.Trim()).
+                    Distinct(StringComparer.OrdinalIgnoreCase).
+                    ToList()
+
+                If roomIds.Count > 0 Then
+                    Dim roomStatuses As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+                    Using roomsCts = CreateTimeoutCts()
+                        Dim roomsResp = Await client.From(Of Models.OrderRoom)().
+                            Filter("id", Constants.Operator.In, roomIds).
+                            Get(roomsCts.Token).
+                            WaitAsync(TimeSpan.FromSeconds(15))
+                        If roomsResp?.Models IsNot Nothing Then
+                            For Each room In roomsResp.Models
+                                If room IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(room.Id) Then
+                                    roomStatuses(room.Id.Trim()) = If(room.Status, String.Empty).Trim()
+                                End If
+                            Next
+                        End If
+                    End Using
+
+                    Return FilterOrdersForStaffQueue(orders, roomStatuses)
+                End If
+            End If
+
+            Return orders
         End Function
 
 
@@ -166,12 +224,14 @@ Namespace Services
         Public Shared Async Function GetOrderItemsAsync(orderId As String) As Task(Of List(Of Models.BrewOrderItem))
             Dim client = Await SupabaseClientProvider.GetClientAsync().WaitAsync(TimeSpan.FromSeconds(15))
 
-            Dim response = Await client.From(Of Models.BrewOrderItem)().
-                Filter("order_id", Constants.Operator.Equals, orderId).
-                Get(TimeoutToken()).
-                WaitAsync(TimeSpan.FromSeconds(15))
+            Using cts = CreateTimeoutCts()
+                Dim response = Await client.From(Of Models.BrewOrderItem)().
+                    Filter("order_id", Constants.Operator.Equals, orderId).
+                    Get(cts.Token).
+                    WaitAsync(TimeSpan.FromSeconds(15))
 
-            Return response.Models
+                Return response.Models
+            End Using
         End Function
 
 
@@ -179,13 +239,15 @@ Namespace Services
         Public Shared Async Function GetOrderHistoryAsync(orderId As String) As Task(Of List(Of Models.BrewOrderStatusHistory))
             Dim client = Await SupabaseClientProvider.GetClientAsync().WaitAsync(TimeSpan.FromSeconds(15))
 
-            Dim response = Await client.From(Of Models.BrewOrderStatusHistory)().
-                Filter("order_id", Constants.Operator.Equals, orderId).
-                Order("changed_at", Constants.Ordering.Descending).
-                Get(TimeoutToken()).
-                WaitAsync(TimeSpan.FromSeconds(15))
+            Using cts = CreateTimeoutCts()
+                Dim response = Await client.From(Of Models.BrewOrderStatusHistory)().
+                    Filter("order_id", Constants.Operator.Equals, orderId).
+                    Order("changed_at", Constants.Ordering.Descending).
+                    Get(cts.Token).
+                    WaitAsync(TimeSpan.FromSeconds(15))
 
-            Return response.Models
+                Return response.Models
+            End Using
         End Function
 
 
@@ -220,12 +282,15 @@ Namespace Services
             Dim client = Await SupabaseClientProvider.GetClientAsync().WaitAsync(TimeSpan.FromSeconds(15))
 
             ' Ambil order untuk mengecek status saat ini
-            Dim currentResponse = Await client.From(Of Models.BrewOrder)().
-                Filter("id", Constants.Operator.Equals, orderId).
-                Get(TimeoutToken()).
-                WaitAsync(TimeSpan.FromSeconds(15))
+            Dim currentOrder As Models.BrewOrder
+            Using readCts = CreateTimeoutCts()
+                Dim currentResponse = Await client.From(Of Models.BrewOrder)().
+                    Filter("id", Constants.Operator.Equals, orderId).
+                    Get(readCts.Token).
+                    WaitAsync(TimeSpan.FromSeconds(15))
 
-            Dim currentOrder = currentResponse.Models.FirstOrDefault()
+                currentOrder = currentResponse.Models.FirstOrDefault()
+            End Using
 
             If currentOrder Is Nothing Then
                 Throw New InvalidOperationException(
@@ -246,22 +311,27 @@ Namespace Services
             ' Kalau staff lain sudah mengubahnya, filter status tidak cocok dan tidak ada baris yang diubah.
             Dim expectedStatus As String = currentOrder.Status
 
-            Dim updateResponse = Await client.From(Of Models.BrewOrder)().
-                Filter("id", Constants.Operator.Equals, orderId).
-                Filter("status", Constants.Operator.Equals, expectedStatus).
-                Set(Function(orderItem) CObj(orderItem.Status), newStatus).
-                Update(Nothing, TimeoutToken()).
-                WaitAsync(TimeSpan.FromSeconds(15))
+            Using updateCts = CreateTimeoutCts()
+                Dim updateResponse = Await client.From(Of Models.BrewOrder)().
+                    Filter("id", Constants.Operator.Equals, orderId).
+                    Filter("status", Constants.Operator.Equals, expectedStatus).
+                    Set(Function(orderItem) CObj(orderItem.Status), newStatus).
+                    Update(Nothing, updateCts.Token).
+                    WaitAsync(TimeSpan.FromSeconds(15))
 
-            If updateResponse.Models.Count > 0 Then Return
+                If updateResponse.Models.Count > 0 Then Return
+            End Using
 
             ' Tidak ada baris yang berubah. Baca ulang status terbaru untuk menentukan penyebabnya.
-            Dim verifyResponse = Await client.From(Of Models.BrewOrder)().
-                Filter("id", Constants.Operator.Equals, orderId).
-                Get(TimeoutToken()).
-                WaitAsync(TimeSpan.FromSeconds(15))
+            Dim latestOrder As Models.BrewOrder
+            Using verifyCts = CreateTimeoutCts()
+                Dim verifyResponse = Await client.From(Of Models.BrewOrder)().
+                    Filter("id", Constants.Operator.Equals, orderId).
+                    Get(verifyCts.Token).
+                    WaitAsync(TimeSpan.FromSeconds(15))
 
-            Dim latestOrder = verifyResponse.Models.FirstOrDefault()
+                latestOrder = verifyResponse.Models.FirstOrDefault()
+            End Using
 
             If latestOrder Is Nothing Then
                 Throw New InvalidOperationException(
@@ -287,6 +357,80 @@ Namespace Services
                 "Status tidak berubah. Akun ini mungkin tidak punya izin untuk mengubah order ini."
             )
 
+        End Function
+
+        Public Shared Function FormatPaymentConfirmException(ex As Exception) As String
+            Dim raw = If(ex?.Message, String.Empty)
+            Dim innerMsg = If(ex?.InnerException?.Message, String.Empty)
+            Dim text = (raw & " " & innerMsg).ToLowerInvariant()
+
+            If text.Contains("pgrst202") OrElse text.Contains("42883") OrElse text.Contains("could not find the function") Then
+                Return "RPC 'confirm_order_payment_sim' belum tersedia di server. Migrasi 20261129180000 belum diterapkan."
+            End If
+            If text.Contains("forbidden_staff_only") OrElse text.Contains("42501") OrElse text.Contains("permission denied") Then
+                Return "Hanya Staff atau Admin yang dapat mengonfirmasi pembayaran simulasi."
+            End If
+            If text.Contains("order_payment_cancelled") Then
+                Return "Pembayaran tidak dapat dikonfirmasi karena status pembayaran order sudah dibatalkan."
+            End If
+            If text.Contains("order_total_invalid") Then
+                Return "Order dengan total Rp0 tidak dapat dikonfirmasi sebagai pembayaran lunas."
+            End If
+            If text.Contains("order_not_found") Then
+                Return "Order tidak ditemukan atau tidak dapat diakses."
+            End If
+            If text.Contains("room_not_submitted") Then
+                Return "Pesanan grup belum dikirim (submitted) oleh host room. Konfirmasi pembayaran simulasi hanya berlaku untuk pesanan yang sudah masuk antrean."
+            End If
+
+            Return "Konfirmasi pembayaran simulasi gagal diproses. Pastikan koneksi stabil dan migrasi backend sudah aktif."
+        End Function
+
+        Public Shared Async Function ConfirmOrderPaymentSimAsync(
+            orderId As String,
+            Optional paymentMethod As String = "cashier_sim"
+        ) As Task(Of String)
+            If String.IsNullOrWhiteSpace(orderId) Then
+                Throw New ArgumentException("ID order tidak valid.", NameOf(orderId))
+            End If
+            If Not AppSession.IsStaff Then
+                Throw New UnauthorizedAccessException("Hanya Staff atau Admin yang dapat mengonfirmasi pembayaran simulasi.")
+            End If
+
+            Dim method = If(paymentMethod, String.Empty).Trim()
+            If String.IsNullOrWhiteSpace(method) Then
+                method = "cashier_sim"
+            End If
+
+            Dim client = Await SupabaseClientProvider.GetClientAsync().WaitAsync(TimeSpan.FromSeconds(15))
+            Dim parameters As New Dictionary(Of String, Object) From {
+                {"p_order_id", orderId.Trim()},
+                {"p_payment_method", method}
+            }
+
+            Using cts = CreateTimeoutCts()
+                Dim responseContent As String
+                Try
+                    Dim response = Await client.Rpc("confirm_order_payment_sim", parameters).WaitAsync(TimeSpan.FromSeconds(15), cts.Token)
+                    responseContent = If(response?.Content, String.Empty).Trim()
+                Catch ex As Exception When Not (TypeOf ex Is UnauthorizedAccessException OrElse TypeOf ex Is ArgumentException)
+                    Throw New InvalidOperationException(FormatPaymentConfirmException(ex), ex)
+                End Try
+
+                If String.IsNullOrWhiteSpace(responseContent) Then
+                    Throw New InvalidOperationException("Server tidak mengembalikan konfirmasi pembayaran.")
+                End If
+
+                Using doc = JsonDocument.Parse(responseContent)
+                    Dim row = If(doc.RootElement.ValueKind = JsonValueKind.Array AndAlso doc.RootElement.GetArrayLength() > 0, doc.RootElement(0), doc.RootElement)
+                    Dim statusProp As JsonElement
+                    If row.ValueKind = JsonValueKind.Object AndAlso row.TryGetProperty("payment_status", statusProp) Then
+                        Return If(statusProp.GetString(), "paid_sim")
+                    End If
+                End Using
+
+                Return "paid_sim"
+            End Using
         End Function
 
         ''' <summary>

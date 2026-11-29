@@ -50,6 +50,32 @@ Namespace Models
         Public Property JoinedAt As DateTimeOffset?
     End Class
 
+    Public NotInheritable Class SubmitRoomOrderResult
+        <JsonPropertyName("room_id")>
+        Public Property RoomId As String = String.Empty
+
+        <JsonPropertyName("order_id")>
+        Public Property OrderId As String = String.Empty
+
+        <JsonPropertyName("order_number")>
+        Public Property OrderNumber As String = String.Empty
+
+        <JsonPropertyName("room_status")>
+        Public Property RoomStatus As String = String.Empty
+
+        <JsonPropertyName("order_status")>
+        Public Property OrderStatus As String = String.Empty
+
+        <JsonPropertyName("item_count")>
+        Public Property ItemCount As Integer
+
+        <JsonPropertyName("total_amount")>
+        Public Property TotalAmount As Decimal
+
+        <JsonPropertyName("already_submitted")>
+        Public Property AlreadySubmitted As Boolean
+    End Class
+
     ' Adapter payload converting Habil's ConfiguredDrinkDraft into the shared order_items contract.
     Public NotInheritable Class RoomOrderItemPayload
         Public Property MenuItemId As String = String.Empty
@@ -252,6 +278,9 @@ Namespace Models
 
         Public ReadOnly Property GroupTotal As Decimal
             Get
+                If ParentOrder IsNot Nothing AndAlso (ParentOrder.TotalAmount > 0D OrElse ParentOrder.DiscountAmount > 0D) Then
+                    Return ParentOrder.TotalAmount
+                End If
                 If MemberSummaries Is Nothing Then Return 0D
                 Return MemberSummaries.Sum(Function(s) s.Subtotal)
             End Get

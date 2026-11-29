@@ -54,6 +54,8 @@ Namespace Features
         Private ReadOnly _stateMessage As New Label()
         Private ReadOnly _stateProgress As New ProgressBar()
         Private ReadOnly _stateActionBtn As New Button()
+        Private ReadOnly _submitRoomBtn As New Button()
+        Private ReadOnly _trackOrderBtn As New Button()
 
         Private _myRooms As New List(Of OrderRoom)()
         Private _availableMenus As New List(Of Models.MenuItem)()
@@ -132,6 +134,25 @@ Namespace Features
             AppTheme.StyleDangerButton(_lockRoomBtn)
             AppTheme.StyleAccentButton(_importDraftsBtn)
             AppTheme.StylePrimaryButton(_quickAddBtn)
+
+            _submitRoomBtn.Text = "Kirim Pesanan"
+            _submitRoomBtn.Size = New Size(138, 30)
+            _submitRoomBtn.Top = 43
+            _submitRoomBtn.TabIndex = 9
+            _submitRoomBtn.Visible = False
+            AppTheme.StylePrimaryButton(_submitRoomBtn)
+            _submitRoomBtn.Width = AppTheme.MeasureButtonWidth(_submitRoomBtn.Text, AppTheme.FontBodyBold, 134, 24)
+            AddHandler _submitRoomBtn.Click, AddressOf OnSubmitRoomClick
+            _roomHeaderCard.Controls.Add(_submitRoomBtn)
+
+            _trackOrderBtn.Text = "Pantau Pesanan"
+            _trackOrderBtn.Size = New Size(138, 28)
+            _trackOrderBtn.TabIndex = 10
+            _trackOrderBtn.Visible = False
+            AppTheme.StyleSecondaryButton(_trackOrderBtn)
+            _trackOrderBtn.Width = AppTheme.MeasureButtonWidth(_trackOrderBtn.Text, AppTheme.FontBodyBold, 134, 24)
+            AddHandler _trackOrderBtn.Click, Sub() FeatureRegistry.RequestNavigation(FeatureRegistry.BrewTrackerId)
+            _roomHeaderCard.Controls.Add(_trackOrderBtn)
 
             _createRoomToggleBtn.Width = AppTheme.MeasureButtonWidth(_createRoomToggleBtn.Text, AppTheme.FontBodyBold, 124, 24)
             _joinRoomToggleBtn.Width = AppTheme.MeasureButtonWidth(_joinRoomToggleBtn.Text, AppTheme.FontBodyBold, 134, 24)
@@ -281,6 +302,11 @@ Namespace Features
             _membersItemsPanel.Width = availWidth
 
             _lockRoomBtn.Left = Math.Max(220, availWidth - _lockRoomBtn.Width - 16)
+            _submitRoomBtn.Left = Math.Max(220, availWidth - _submitRoomBtn.Width - 16)
+            _submitRoomBtn.Top = _lockRoomBtn.Top
+            _trackOrderBtn.Left = Math.Max(220, availWidth - _trackOrderBtn.Width - 16)
+            _trackOrderBtn.Top = 80
+            _overviewOrderNumberLabel.MaximumSize = New Size(Math.Max(180, _trackOrderBtn.Left - 28), 0)
             _overviewRoleTag.Left = Math.Max(200, availWidth - _overviewRoleTag.Width - 16)
             _overviewStatusTag.Left = Math.Max(120, _overviewRoleTag.Left - _overviewStatusTag.Width - 8)
             _overviewTitleLabel.Width = Math.Max(160, _overviewStatusTag.Left - 28)
@@ -727,6 +753,8 @@ Namespace Features
             _overviewMemberCountLabel.Text = String.Empty
             _overviewOrderNumberLabel.Text = String.Empty
             _lockRoomBtn.Visible = False
+            _submitRoomBtn.Visible = False
+            _trackOrderBtn.Visible = False
             _lockedNoticeLabel.Visible = False
 
             _groupSummaryMetaLabel.Text = "0 anggota · 0 item"
@@ -773,6 +801,12 @@ Namespace Features
             ' Only host sees active Lock Room action on open room; non-host never gets lock action.
             _lockRoomBtn.Visible = snapshot.IsCurrentUserHost AndAlso room.IsOpen
             _lockRoomBtn.Enabled = snapshot.CanLockRoom AndAlso Not _isMutating
+
+            _submitRoomBtn.Visible = room.IsLocked AndAlso (snapshot.IsCurrentUserHost OrElse AppSession.IsStaff)
+            _submitRoomBtn.Enabled = _submitRoomBtn.Visible AndAlso snapshot.ParentOrder IsNot Nothing AndAlso Not _isMutating
+
+            _trackOrderBtn.Visible = snapshot.ParentOrder IsNot Nothing
+            _trackOrderBtn.Enabled = snapshot.ParentOrder IsNot Nothing AndAlso Not _isMutating
 
             If room.IsLocked Then
                 _lockedNoticeLabel.Text = "Room dikunci oleh host. Anggota baru dan penambahan item telah dihentikan."
@@ -1106,6 +1140,57 @@ Namespace Features
                     _isMutating = False
                     UpdateToolbarEnabledState()
                     UpdateAddItemsEnabledState()
+                End If
+            End Try
+        End Sub
+
+        Private Async Sub OnSubmitRoomClick(sender As Object, e As EventArgs)
+            If _isMutating OrElse _currentOverview Is Nothing OrElse _currentOverview.Room Is Nothing Then Return
+
+            Dim room = _currentOverview.Room
+            Dim confirm = MessageBox.Show(
+                Me,
+                $"Kirim pesanan grup '{room.Title}' ({room.RoomCode}) sekarang?" & Environment.NewLine & Environment.NewLine &
+                $"Total item: {_currentOverview.TotalItemCount} | Total grup: {AppTheme.FormatRupiah(_currentOverview.GroupTotal)}",
+                "Konfirmasi Kirim Pesanan",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2)
+
+            If confirm <> DialogResult.Yes Then Return
+
+            _isMutating = True
+            UpdateToolbarEnabledState()
+            UpdateAddItemsEnabledState()
+            _submitRoomBtn.Enabled = False
+
+            Try
+                Dim result = Await _service.SubmitRoomOrderAsync(room.Id)
+                If IsDisposed Then Return
+
+                If result.AlreadySubmitted Then
+                    ShowBanner($"Pesanan room '{room.Title}' ({result.OrderNumber}) sudah berstatus terkirim.", BannerTone.Info)
+                Else
+                    ShowBanner($"Pesanan room '{room.Title}' ({result.OrderNumber}) berhasil dikirim ke antrean Live Brew Tracker.", BannerTone.Success)
+                End If
+
+                _myRooms = Await _service.GetMyRoomsAsync()
+                If IsDisposed Then Return
+                RenderMyRoomsList()
+                Await LoadSelectedRoomOverviewAsync(room.Id)
+            Catch ex As FriendsOrderException
+                If IsDisposed Then Return
+                Dim tone = If(ex.ErrorKind = FriendsOrderErrorKind.RpcNotDeployed, BannerTone.Warning, BannerTone.[Error])
+                ShowBanner(ex.Message, tone)
+            Catch ex As Exception
+                If IsDisposed Then Return
+                ShowBanner(FriendsOrderService.MapException(ex, "Gagal mengirimkan pesanan room.").Message, BannerTone.[Error])
+            Finally
+                If Not IsDisposed Then
+                    _isMutating = False
+                    UpdateToolbarEnabledState()
+                    UpdateAddItemsEnabledState()
+                    _submitRoomBtn.Enabled = _currentOverview IsNot Nothing AndAlso _currentOverview.Room IsNot Nothing AndAlso _currentOverview.Room.IsLocked
                 End If
             End Try
         End Sub

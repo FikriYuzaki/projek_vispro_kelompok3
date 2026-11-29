@@ -426,6 +426,13 @@ Namespace Features
                 Return
             End If
 
+            If Not AppSession.IsAuthenticated Then
+                _realtimeState = BrewRealtimeConnectionState.Disconnected
+                StopLiveUpdateTimers()
+                UpdateLastUpdatedLabel()
+                Return
+            End If
+
             If _realtimeUnavailableOnServer Then
                 StartFallbackPollingIfNeeded()
                 Return
@@ -756,6 +763,43 @@ Namespace Features
             Dim loadResolved As Boolean = False
 
             Try
+
+                If Not SupabaseClientProvider.IsConfigured OrElse Not AppSession.IsAuthenticated Then
+                    StopLiveUpdateTimers()
+                    TeardownRealtimeSubscription()
+                    _realtimeState = BrewRealtimeConnectionState.Disconnected
+                    UpdateLastUpdatedLabel()
+                    _orders = New List(Of BrewOrder)()
+                    _selectedOrderId = String.Empty
+                    _customerDetailOrderId = String.Empty
+
+                    Dim stateText = If(
+                        Not SupabaseClientProvider.IsConfigured,
+                        "Konfigurasi Supabase belum tersedia.",
+                        "Masuk ke akun Anda untuk memantau pesanan."
+                    )
+                    Dim panelTitle = If(
+                        Not SupabaseClientProvider.IsConfigured,
+                        "Supabase belum diatur",
+                        "Masuk untuk memantau pesanan"
+                    )
+                    Dim panelBody = If(
+                        Not SupabaseClientProvider.IsConfigured,
+                        "Buka Pengaturan Koneksi Supabase untuk mengaktifkan pelacakan pesanan.",
+                        "Silakan login menggunakan akun Customer, Staff, atau Admin terlebih dahulu."
+                    )
+
+                    ShowState(stateText, False, _warningTint, _warningText)
+                    If AppSession.IsStaff Then
+                        ShowPanelMessage(_queueFlowPanel, panelTitle, panelBody)
+                        ShowPanelMessage(_detailContentPanel, panelTitle, panelBody)
+                    Else
+                        ShowPanelMessage(_customerContentPanel, panelTitle, panelBody)
+                    End If
+
+                    loadResolved = True
+                    Return
+                End If
 
                 If Not isBackground OrElse _orders.Count = 0 Then
                     _refreshButton.Enabled = False
@@ -1152,20 +1196,22 @@ Namespace Features
 
                 card.Margin = New Padding(0, 0, 0, 8)
 
+                Dim capturedOrder As BrewOrder = order
+
                 AddHandler card.Click,
                     Async Sub(sender As Object, e As EventArgs)
                         Try
 
-                            _selectedOrderId = order.Id
+                            _selectedOrderId = capturedOrder.Id
 
                             Await RenderOrderDetailAsync(
-                                order,
+                                capturedOrder,
                                 _detailContentPanel,
                                 False
                             )
 
                         Catch unhandledEx As Exception
-                            System.Diagnostics.Debug.WriteLine("[BrewTracker] lambda_baris_1108 error tak terduga: " & unhandledEx.ToString())
+                            System.Diagnostics.Debug.WriteLine("[BrewTracker] staff card click error: " & unhandledEx.ToString())
                         End Try
                     End Sub
 
@@ -1175,16 +1221,16 @@ Namespace Features
                         Async Sub(sender As Object, e As EventArgs)
                             Try
 
-                                _selectedOrderId = order.Id
+                                _selectedOrderId = capturedOrder.Id
 
                                 Await RenderOrderDetailAsync(
-                                    order,
+                                    capturedOrder,
                                     _detailContentPanel,
                                     False
                                 )
 
                             Catch unhandledEx As Exception
-                                System.Diagnostics.Debug.WriteLine("[BrewTracker] lambda_baris_1123 error tak terduga: " & unhandledEx.ToString())
+                                System.Diagnostics.Debug.WriteLine("[BrewTracker] staff card child click error: " & unhandledEx.ToString())
                             End Try
                         End Sub
 
@@ -1266,6 +1312,23 @@ Namespace Features
                 }
 
                 card.Controls.Add(customerLabel)
+
+            End If
+
+            If Not String.IsNullOrWhiteSpace(order.RoomId) Then
+
+                Dim groupTag As New Label With {
+                    .AutoSize = True,
+                    .Text = "Pesanan Grup",
+                    .Font = New Font("Segoe UI", 8.0F, FontStyle.Bold),
+                    .ForeColor = _strawberry,
+                    .BackColor = _strawberryTint,
+                    .Padding = New Padding(6, 2, 6, 2),
+                    .Location = New Point(145, 67),
+                    .Cursor = Cursors.Hand
+                }
+
+                card.Controls.Add(groupTag)
 
             End If
 
@@ -1467,6 +1530,18 @@ Namespace Features
 
             headerCard.Controls.Add(orderNumber)
             headerCard.Controls.Add(status)
+            If Not String.IsNullOrWhiteSpace(order.RoomId) Then
+                Dim groupHeaderTag As New Label With {
+                    .AutoSize = True,
+                    .Text = "Pesanan Grup (Friends Order)",
+                    .Font = New Font("Segoe UI", 8.5F, FontStyle.Bold),
+                    .ForeColor = _strawberry,
+                    .BackColor = _strawberryTint,
+                    .Padding = New Padding(8, 3, 8, 3),
+                    .Location = New Point(150, 44)
+                }
+                headerCard.Controls.Add(groupHeaderTag)
+            End If
             headerCard.Controls.Add(created)
             headerCard.Controls.Add(total)
 
@@ -1543,10 +1618,11 @@ Namespace Features
                 .Location = New Point(12, 38)
             }
 
+            Dim unitTotal As Decimal = item.UnitBasePrice + item.OptionsExtraPrice
             Dim priceLabel As New Label With {
                 .AutoSize = True,
                 .Text =
-                    FormatCurrency(item.UnitBasePrice) &
+                    FormatCurrency(unitTotal) &
                     " / item",
                 .Font = New Font("Segoe UI", 9),
                 .ForeColor = _secondary,
@@ -1611,6 +1687,12 @@ Namespace Features
         Private Function GetOptionsText(
             options As JsonElement
         ) As String
+            Return FormatOrderOptions(options)
+        End Function
+
+        Public Shared Function FormatOrderOptions(
+            options As JsonElement
+        ) As String
 
             Try
 
@@ -1654,10 +1736,26 @@ Namespace Features
 
                     For Each element As JsonElement In options.EnumerateArray()
 
-                        Dim value As String = element.ToString()
+                        If element.ValueKind = JsonValueKind.Object Then
+                            Dim optionName As String = ReadJsonPropertyText(element, "option_name", "name")
+                            If String.IsNullOrWhiteSpace(optionName) Then Continue For
 
-                        If Not String.IsNullOrWhiteSpace(value) Then
-                            parts.Add(value)
+                            Dim extraPrice As Decimal = ReadJsonPropertyDecimal(element, "extra_price")
+                            If extraPrice > 0D Then
+                                parts.Add($"{optionName} (+{AppTheme.FormatRupiah(extraPrice)})")
+                            Else
+                                parts.Add(optionName)
+                            End If
+                        ElseIf element.ValueKind = JsonValueKind.String Then
+                            Dim value As String = element.GetString()
+                            If Not String.IsNullOrWhiteSpace(value) Then
+                                parts.Add(value)
+                            End If
+                        Else
+                            Dim value As String = element.ToString()
+                            If Not String.IsNullOrWhiteSpace(value) Then
+                                parts.Add(value)
+                            End If
                         End If
 
                     Next
@@ -1674,6 +1772,43 @@ Namespace Features
 
             End Try
 
+        End Function
+
+        Private Shared Function ReadJsonPropertyText(
+            element As JsonElement,
+            ParamArray propertyNames As String()
+        ) As String
+            For Each propName As String In propertyNames
+                Dim prop As JsonElement
+                If element.TryGetProperty(propName, prop) Then
+                    If prop.ValueKind = JsonValueKind.String Then
+                        Return If(prop.GetString(), String.Empty).Trim()
+                    End If
+                    Dim text = prop.ToString().Trim()
+                    If Not String.IsNullOrEmpty(text) Then
+                        Return text
+                    End If
+                End If
+            Next
+            Return String.Empty
+        End Function
+
+        Private Shared Function ReadJsonPropertyDecimal(
+            element As JsonElement,
+            propertyName As String
+        ) As Decimal
+            Dim prop As JsonElement
+            If Not element.TryGetProperty(propertyName, prop) Then Return 0D
+            If prop.ValueKind = JsonValueKind.Number Then
+                Dim val As Decimal
+                If prop.TryGetDecimal(val) Then Return val
+            ElseIf prop.ValueKind = JsonValueKind.String Then
+                Dim val As Decimal
+                If Decimal.TryParse(prop.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, val) Then
+                    Return val
+                End If
+            End If
+            Return 0D
         End Function
 
         ' =========================================================
@@ -1873,6 +2008,48 @@ Namespace Features
             Dim nextStatus As String =
                 GetNextStatus(order.Status)
 
+            Dim needsPaymentConfirm As Boolean =
+                String.Equals(If(order.PaymentStatus, String.Empty).Trim(), "pending", StringComparison.OrdinalIgnoreCase)
+
+            If needsPaymentConfirm Then
+                Dim payCard As New Panel With {
+                    .BackColor = _surface,
+                    .Height = 104,
+                    .Padding = New Padding(12),
+                    .Margin = New Padding(0, 0, 0, 10)
+                }
+
+                Dim payDescription As New Label With {
+                    .AutoSize = True,
+                    .Text =
+                        "Pembayaran masih berstatus pending (mode simulasi)." &
+                        Environment.NewLine &
+                        "Konfirmasi pembayaran simulasi kasir, bukan transaksi pembayaran nyata.",
+                    .Font = New Font("Segoe UI", 9),
+                    .ForeColor = _primary,
+                    .Location = New Point(12, 10)
+                }
+
+                Dim payButton As Button = CreateButton("Konfirmasi Bayar (Sim)", False)
+                payButton.Location = New Point(12, 54)
+                payButton.Width = 210
+                payButton.Height = 34
+                payButton.Enabled = order.TotalAmount > 0D
+
+                AddHandler payButton.Click,
+                    Async Sub(sender As Object, e As EventArgs)
+                        Try
+                            Await ConfirmPaymentSimAsync(order, payButton)
+                        Catch unhandledEx As Exception
+                            System.Diagnostics.Debug.WriteLine("[BrewTracker] confirm payment click error: " & unhandledEx.ToString())
+                        End Try
+                    End Sub
+
+                payCard.Controls.Add(payDescription)
+                payCard.Controls.Add(payButton)
+                target.Controls.Add(payCard)
+            End If
+
             If String.IsNullOrWhiteSpace(nextStatus) Then
 
                 AddMessageCard(
@@ -2019,6 +2196,69 @@ Namespace Features
 
             Await RefreshDataAsync(False)
 
+        End Function
+
+        Private Async Function ConfirmPaymentSimAsync(
+            order As BrewOrder,
+            actionButton As Button
+        ) As Task
+            If _isDisposed OrElse order Is Nothing Then Return
+
+            If Not AppSession.IsStaff Then
+                MessageBox.Show(
+                    "Hanya Staff atau Admin yang dapat mengonfirmasi pembayaran simulasi.",
+                    "Akses ditolak",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning
+                )
+                Return
+            End If
+
+            Dim confirm = MessageBox.Show(
+                Me,
+                $"Konfirmasi pembayaran simulasi untuk {order.OrderNumber} senilai {FormatCurrency(order.TotalAmount)}?" & Environment.NewLine &
+                "Catatan: ini adalah pembayaran simulasi kasir ('paid_sim'), bukan pembayaran uang nyata.",
+                "Konfirmasi Pembayaran Simulasi",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2
+            )
+            If confirm <> DialogResult.Yes Then Return
+
+            actionButton.Enabled = False
+            actionButton.Text = "Memproses..."
+
+            Dim payError As Exception = Nothing
+            Try
+                Await BrewTrackerService.ConfirmOrderPaymentSimAsync(order.Id, "cashier_sim")
+            Catch ex As Exception
+                payError = ex
+            End Try
+
+            Await EnsureUiThreadAsync()
+            If _isDisposed OrElse Me.InvokeRequired Then Return
+
+            If payError IsNot Nothing Then
+                MessageBox.Show(
+                    BrewTrackerService.FormatPaymentConfirmException(payError),
+                    "Konfirmasi pembayaran gagal",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning
+                )
+                actionButton.Enabled = True
+                actionButton.Text = "Konfirmasi Bayar (Sim)"
+                Return
+            End If
+
+            MessageBox.Show(
+                "Pembayaran simulasi berhasil dikonfirmasi ('paid_sim').",
+                "Berhasil",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information
+            )
+
+            _selectedOrderId = order.Id
+            Await RefreshDataAsync(False)
         End Function
 
         Private Shared Function DescribeUpdateError(ex As Exception) As String

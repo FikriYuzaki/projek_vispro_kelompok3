@@ -1,117 +1,69 @@
-# Sweet Rewards Club - Proposal Mekanisme Earn Poin
+# Sweet Rewards Club - Desain Kebijakan & Proposal Katalog (Rasio 1 Poin per Rp5.000)
 
-**Status:** PROPOSAL, menunggu keputusan Fikri. Tidak ada bagian dokumen ini yang sudah ditulis ke migration, ke kode aplikasi, atau ke database.
-**Penulis:** Visel
+**Status:** Kebijakan inti disetujui untuk desain & implementasi lokal (`20261129181000_sweet_rewards_earn_redeem_reversal.sql` + `SweetRewardsPolicy.vb`). **Belum diaktifkan di Production:** `RewardsService.RedeemBackendApproved` masih `False` dan tabel `reward_catalog` Production masih kosong menunggu persetujuan final katalog.
 
-Schema baseline tidak menentukan kapan dan berapa poin diberikan. Dokumen ini mengusulkan aturan, menandai setiap angka yang perlu diputuskan, dan menjelaskan mekanisme server-side agar pelanggan tidak bisa menambah poin sendiri.
+---
 
-## 1. Data yang tersedia di schema
+## 1. Kebijakan Final Tahap Desain
 
-Dari tabel `orders`:
-
-| Kolom | Nilai | Catatan |
+| Parameter | Keputusan | Implementasi Server & Client |
 |---|---|---|
-| `status` | `Waiting`, `Preparing`, `Ready`, `Completed` | Alur pesanan Live Brew Tracker |
-| `payment_status` | `pending`, `paid_sim`, `cancelled` | `paid_sim` adalah satu-satunya status "sudah dibayar" |
-| `subtotal`, `discount_amount`, `total_amount` | numeric(12,2) | Belum terlihat constraint `total = subtotal - discount` |
-| `customer_id` | uuid, boleh null | Order tanpa pelanggan tidak punya akun untuk diberi poin |
+| Rasio Earn | **1 poin per Rp5.000** (`floor(total_amount / 5000)`) | `award_points_for_order` & `SweetRewardsPolicy.CalculateEarnPoints` |
+| Dasar Nominal | `total_amount` sesudah diskon (`total_amount = greatest(0, subtotal - discount_amount)`) | Constraint `chk_orders_total_matches_subtotal_discount` |
+| Pemicu Earn | `payment_status = 'paid_sim'` **DAN** `status = 'Completed'` | Trigger `AFTER UPDATE OF status, payment_status ON public.orders` (berjalan pada urutan update mana pun) |
+| Pembulatan & Nilai Minimum | Dibulatkan ke bawah; sisa `< Rp5.000` tidak diakumulasi; `total_amount < Rp5.000` -> `0` poin (tanpa baris ledger) | `if v_points <= 0 then return 0; end if;` |
+| Anti-Duplikat Earn | Maksimum 1 baris `'earn'` per `order_id` | Partial unique index `uq_reward_earn_per_order` + `ON CONFLICT DO NOTHING` |
+| Ledger Append-Only | `INSERT/UPDATE/DELETE` langsung dicabut dari client | `REVOKE ALL` + trigger `trg_reward_transactions_immutable` |
+| Reversal & Saldo Negatif | Saldo negatif hanya boleh terjadi akibat **reversal sah** oleh Admin (`reverse_reward_earn`), tercatat sumber, alasan, aktor, dan timestamp | RPC `reverse_reward_earn` (`is_admin()`), `uq_reward_reversal_per_source_tx`, `uq_reward_reversal_per_order` |
+| Pembatasan Redeem | Diblokir jika saldo `< 0` (`negative_balance`) atau saldo `< points_cost` (`insufficient_points`) atau stok `<= 0` (`out_of_stock`) | RPC `redeem_reward` dengan `pg_advisory_xact_lock` per akun + `FOR UPDATE` pada katalog |
 
-Dari `reward_transactions`: `uq_reward_earn_per_order` menjamin satu order hanya punya satu baris `earn` (partial unique index pada `order_id` untuk `tx_type = 'earn'`).
+### Contoh Perhitungan Earn (`floor(total_amount / 5000)`)
 
-## 2. Kondisi order yang layak mendapat poin (usulan)
+| `total_amount` (Setelah Diskon) | Poin Diperoleh |
+|---|---:|
+| Rp4.999 | 0 *(tidak ada baris ledger)* |
+| Rp5.000 | 1 |
+| Rp27.500 | 5 |
+| Rp47.500 | 9 |
+| Rp100.000 | 20 |
 
-Order layak jika **semua** syarat berikut benar:
+---
 
-1. `payment_status = 'paid_sim'`
-2. `status = 'Completed'`
-3. `customer_id` tidak null
-4. `total_amount > 0`
+## 2. Audit Kelayakan Katalog Reward pada Rasio 1 Poin / Rp5.000
 
-Alasan: poin tidak diberikan untuk order yang belum dibayar atau sudah dibatalkan, dan `Completed` memastikan pesanan benar-benar diserahkan sehingga pembatalan di tengah proses tidak menyisakan poin.
+Mengacu pada daftar menu riil di [seed_menu.sql](../../supabase/seed_menu.sql):
+- **Voucher Diskon Rp10.000:** nilai riil `Rp10.000`.
+- **Pastry Pilihan** (*Cinnamon Sugar Brioche* `Rp24.000`, *Honey Butter Croissant* `Rp26.000`): rata-rata nilai riil `Rp25.000`.
+- **Signature Drink Reguler** (*Iced Aren Brown Sugar Latte* `Rp30.000`, *Belgian Dark Choco* `Rp32.000`, *Caramel Oat Latte* `Rp34.000`, *Strawberry Cream Matcha* `Rp36.000`): rata-rata nilai riil `Rp33.000`.
 
-**Keputusan untuk Fikri (A):** poin diberikan saat `paid_sim` saja (lebih cepat terasa bagi pelanggan, tetapi perlu reversal bila dibatalkan sesudahnya), atau saat `paid_sim` + `Completed` (usulan, tanpa reversal untuk kasus pembatalan sebelum selesai).
+Perhitungan persentase nilai reward menggunakan rumus:
 
-## 3. Formula konversi (usulan)
+$$\text{Persentase Nilai Reward} = \frac{\text{Nilai Reward (Rp)}}{\text{Belanja Pelanggan Minimum (Poin} \times \text{Rp5.000)}} \times 100\%$$
 
-```
-dasar_poin = total_amount            -- nilai yang benar-benar dibayar, sesudah diskon
-poin       = floor(dasar_poin / 1000)  -- 1 poin per Rp 1.000
-```
+### Perbandingan Skala 20/50/70 Poin vs Kandidat Dasar 100/250/350 Poin
 
-Aturan pembulatan: dibulatkan ke bawah. Sisa di bawah Rp 1.000 tidak dibawa ke order berikutnya.
-Jika `poin = 0`, tidak ada baris ledger yang dibuat (kolom `points_delta` tidak boleh nol).
+| Nama Reward | Nilai Reward | Skala A: `20 / 50 / 70` poin | Belanja Min (Skala A) | % Nilai (Skala A) | Skala B *(Kandidat Dasar)*: `100 / 250 / 350` poin | Belanja Min (Skala B) | % Nilai (Skala B) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **Voucher Diskon Rp10.000** | `Rp10.000` | `20` poin | `Rp100.000` | **10,00%** | `100` poin | `Rp500.000` | **2,00%** |
+| **Pastry Pilihan** *(Rp24.000 - Rp26.000, avg Rp25.000)* | `Rp25.000` *(avg)* | `50` poin | `Rp250.000` | **9,60% - 10,40%** *(avg 10,00%)* | `250` poin | `Rp1.250.000` | **1,92% - 2,08%** *(avg 2,00%)* |
+| **Signature Drink Reguler** *(Rp30.000 - Rp36.000, avg Rp33.000)* | `Rp33.000` *(avg)* | `70` poin | `Rp350.000` | **8,57% - 10,29%** *(avg 9,43%)* | `350` poin | `Rp1.750.000` | **1,71% - 2,06%** *(avg 1,89%)* |
 
-| total_amount | poin |
-|---|---|
-| Rp 999 | 0 (tidak ada baris) |
-| Rp 25.000 | 25 |
-| Rp 47.500 | 47 |
-| Rp 120.000 | 120 |
+### Analisis Keberlanjutan Bisnis & Rekomendasi
 
-**Keputusan untuk Fikri (B):** rasio 1 poin per Rp 1.000 hanyalah titik awal. Rasio lain (misalnya Rp 10.000) mengubah harga reward di katalog secara tidak langsung, jadi perlu dicocokkan dengan `points_cost` yang akan dipakai staf.
-**Keputusan untuk Fikri (C):** pastikan `total_amount` memang sudah dikurangi diskon. Jika tidak, dasar poin harus `subtotal - discount_amount`.
+1. **Skala `20 / 50 / 70 poin` (~9,4% - 10,0% cashback):** terasa cepat diraih oleh pelanggan (~3 sampai 10 cup sudah bisa redeem), tetapi setara potongan harga permanen ~10% pada seluruh omzet yang berisiko menekan margin operasional kafe jika diterapkan jangka panjang.
+2. **Kandidat Dasar `100 / 250 / 350 poin` (~1,89% - 2,00% cashback):** sangat aman dan berkelanjutan dari sisi margin F&B (program loyalty kopi komersial umumnya berada di kisaran `2% - 5%`), meskipun pencapaian reward pertama (`Rp500.000` untuk voucher `Rp10.000`) terasa lambat bagi pelanggan kasual.
+3. **Opsi Alternatif Menengah (opsional jika ingin konversi lebih aktif tanpa mengorbankan margin):** `50 / 125 / 175 poin` (belanja `Rp250.000 / Rp625.000 / Rp875.000`), menghasilkan nilai balik sehat **3,77% - 4,00%**.
 
-## 4. Diskon, pembatalan, refund
+---
 
-- **Diskon:** poin dihitung dari nilai setelah diskon (bagian 3). Diskon tidak menghasilkan poin.
-- **Dibatalkan sebelum earn:** `payment_status = 'cancelled'` tidak pernah layak, tidak ada baris.
-- **Dibatalkan atau refund sesudah earn:** ledger bersifat append-only, jadi baris `earn` lama tidak diedit. Dibuat baris `adjust` dengan `points_delta` negatif sebesar earn semula, `order_id` sama, deskripsi menyebut alasannya. Perlu index unik tambahan agar reversal tidak ganda:
-  `create unique index uq_reward_reversal_per_order on reward_transactions (order_id) where tx_type = 'adjust' and order_id is not null;`
-- **Refund sebagian:** di luar cakupan usulan ini. Schema belum punya data refund.
+## 3. Proposal Katalog Dasar (Belum Dimasukkan ke Production)
 
-**Keputusan untuk Fikri (D):** jika poin hasil order sudah dipakai untuk redeem, reversal bisa membuat saldo negatif. Pilihan: izinkan saldo negatif sampai terisi kembali, atau batasi reversal sebesar saldo (sisa dicatat untuk review staf). UI Sweet Rewards sudah menampilkan angka negatif apa adanya.
+Selama belum ada persetujuan akhir, kandidat dasar yang dicatat adalah:
 
-## 5. Pencegahan poin ganda
+| Nama Reward | Poin Dibutuhkan | Nilai / Harga Estimasi | Stok Awal Usulan | Ketentuan Penggunaan | Estimasi Belanja Pelanggan (`1 pt / Rp5.000`) |
+|---|---:|---|---:|---|---:|
+| **Voucher Diskon Rp10.000** | `100` poin *(kandidat dasar)* | Rp10.000 | `50` / periode | Potongan Rp10.000 untuk transaksi minimum Rp30.000 di kasir; maksimal 1 voucher per order; tidak dapat diuangkan. | `Rp500.000` |
+| **Pastry Pilihan** | `250` poin *(kandidat dasar)* | Rp24.000 - Rp26.000 | `20` | Berlaku untuk 1 item Pastry tersedia (*Honey Butter Croissant* / *Cinnamon Sugar Brioche*); mengikuti ketersediaan stok harian. | `Rp1.250.000` |
+| **Signature Drink Reguler** | `350` poin *(kandidat dasar)* | Rp30.000 - Rp36.000 | `20` | Berlaku untuk 1 minuman reguler non-custom atau custom dasar tanpa tambahan topping/espresso berbayar. | `Rp1.750.000` |
 
-1. `uq_reward_earn_per_order` sudah ada; penulisan memakai `insert ... on conflict (order_id) where tx_type = 'earn' and order_id is not null do nothing`, sehingga pemanggilan ulang menjadi tidak berefek.
-2. Pemberian dilakukan oleh trigger/fungsi di database, bukan oleh aplikasi desktop, sehingga tidak bergantung pada klien yang menekan tombol dua kali.
-3. Reversal dijaga `uq_reward_reversal_per_order` (bagian 4).
-
-## 6. Mekanisme server-side (usulan)
-
-Rekomendasi: trigger `after update of status, payment_status on public.orders` yang memanggil fungsi internal `award_points_for_order(order_id)`.
-
-- Fungsi `security definer`, `set search_path = public, pg_temp`.
-- `revoke all ... from public, anon, authenticated`: tidak ada role klien yang dapat memanggilnya, jadi pelanggan tidak dapat menambah poin sendiri. Hanya trigger (dan owner) yang menjalankannya.
-- Fungsi membaca order dari tabel (bukan dari parameter klien), memeriksa kondisi bagian 2, menghitung poin bagian 3, lalu menulis satu baris `earn` dengan `user_id = orders.customer_id`.
-- Alternatif jika Fikri tidak ingin trigger pada `orders` (tabel milik fitur Live Brew Tracker): fungsi `award_points_for_order(p_order_id uuid)` yang hanya bisa dipanggil `is_staff()`, dipanggil dari alur kasir.
-
-Sketsa (BELUM diuji dan BELUM menjadi migration):
-
-```sql
-create or replace function public.award_points_for_order(p_order_id uuid)
-returns void language plpgsql security definer set search_path = public, pg_temp as $$
-declare v_order public.orders%rowtype; v_points integer;
-begin
-    select * into v_order from public.orders where id = p_order_id;
-    if not found or v_order.customer_id is null
-       or v_order.payment_status <> 'paid_sim' or v_order.status <> 'Completed' then
-        return;
-    end if;
-    v_points := floor(v_order.total_amount / 1000)::integer;
-    if v_points <= 0 then return; end if;
-    insert into public.reward_transactions (user_id, order_id, tx_type, points_delta, description)
-    values (v_order.customer_id, v_order.id, 'earn', v_points, 'Poin dari order ' || v_order.order_number)
-    on conflict (order_id) where tx_type = 'earn' and order_id is not null do nothing;
-end $$;
-```
-
-## 7. Tes yang akan dibuat setelah disetujui
-
-- Order `paid_sim` + `Completed` memberi poin sesuai tabel bagian 3.
-- Order `pending`, `cancelled`, atau belum `Completed` tidak memberi poin.
-- Order tanpa `customer_id` tidak memberi poin.
-- Update order berulang atau dua update bersamaan hanya menghasilkan satu baris earn.
-- Pembatalan sesudah earn menghasilkan satu reversal.
-- Pelanggan tidak dapat memanggil fungsi earn (permission denied) dan tidak dapat insert ke ledger.
-- Bulatan: Rp 999 tidak menghasilkan baris, Rp 47.500 menghasilkan 47.
-
-## 8. Daftar keputusan yang dibutuhkan
-
-| Kode | Pertanyaan | Usulan |
-|---|---|---|
-| A | Kapan poin diberikan | `paid_sim` + `Completed` |
-| B | Rasio poin | 1 poin per Rp 1.000 |
-| C | Dasar nilai | `total_amount` (setelah diskon), setelah memastikan constraint |
-| D | Reversal yang membuat saldo negatif | Perlu keputusan |
-| E | Trigger pada `orders` atau fungsi khusus staf | Trigger |
+**Catatan:** Belum ada baris `INSERT INTO public.reward_catalog` di Production maupun di file migrasi sampai skala poin final disetujui.

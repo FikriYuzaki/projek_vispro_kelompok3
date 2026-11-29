@@ -264,7 +264,11 @@ Namespace Services
 
             Dim mapped As RewardsFailureKind? = MapServerCode(text)
             If mapped.HasValue Then
-                Return New RewardsServiceException(mapped.Value, MessageFor(mapped.Value), ex)
+                Dim msg = MessageFor(mapped.Value)
+                If If(text, String.Empty).IndexOf("negative_balance", StringComparison.OrdinalIgnoreCase) >= 0 Then
+                    msg = "Saldo poin Anda sedang negatif akibat reversal transaksi. Penukaran reward diblokir sampai saldo kembali mencukupi."
+                End If
+                Return New RewardsServiceException(mapped.Value, msg, ex)
             End If
 
             Return New RewardsServiceException(RewardsFailureKind.Unknown,
@@ -274,7 +278,7 @@ Namespace Services
         Private Shared Function MapServerCode(text As String) As RewardsFailureKind?
             Dim lower = If(text, String.Empty).ToLowerInvariant()
 
-            If lower.Contains("insufficient_points") Then Return RewardsFailureKind.InsufficientPoints
+            If lower.Contains("negative_balance") OrElse lower.Contains("insufficient_points") Then Return RewardsFailureKind.InsufficientPoints
             If lower.Contains("out_of_stock") Then Return RewardsFailureKind.OutOfStock
             If lower.Contains("reward_unavailable") Then Return RewardsFailureKind.RewardUnavailable
             If lower.Contains("reward_not_found") Then Return RewardsFailureKind.RewardNotFound

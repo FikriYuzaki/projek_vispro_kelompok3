@@ -84,7 +84,7 @@ Namespace Forms
         Private Async Sub OnUploadPhotoClick(sender As Object, e As EventArgs)
             Using dialog As New OpenFileDialog()
                 dialog.Title = "Pilih Foto Produk CuppaClub"
-                dialog.Filter = "Gambar (*.jpg;*.jpeg;*.png;*.webp)|*.jpg;*.jpeg;*.png;*.webp"
+                dialog.Filter = "Gambar (*.jpg;*.jpeg;*.png)|*.jpg;*.jpeg;*.png"
                 dialog.Multiselect = False
 
                 If dialog.ShowDialog(Me) <> DialogResult.OK Then

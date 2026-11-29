@@ -1,124 +1,220 @@
-# CuppaClub - Desktop Cafe App
+# CuppaClub - Aplikasi Manajemen Coffee Shop Desktop
 
-CuppaClub adalah aplikasi desktop kafe berbasis **VB.NET Windows Forms** (`.NET 10.0-windows`, `PerMonitorV2`) yang terintegrasi dengan **Supabase** (`Supabase` NuGet `8.12.0` untuk Auth, PostgREST, Realtime, dan Storage).
-
----
-
-## 1. Lima Fitur Utama
-
-Seluruh lima modul berikut terdaftar dengan status `FeatureStatus.Available` pada `CuppaClub/Core/FeatureRegistry.vb`:
-
-1. **Café Menu Gallery (`MenuGalleryControl`):**
-   - Katalog kopi, non-kopi, pastry, dan dessert dari Supabase (`public.menu_items`).
-   - Pencarian kata kunci, filter kategori, toggle tampilkan item habis, dan panel detail produk.
-   - Pengelolaan menu (tambah, edit, ketersediaan, upload foto ke bucket `menu-photos`) dibatasi hanya untuk role **Admin**.
-2. **My Drink Creator (`DrinkCreatorControl`):**
-   - Kustomisasi minuman tersedia berdasarkan `public.menu_options` (ukuran, tingkat gula, tingkat es, jenis susu, topping, extra espresso, jumlah, dan catatan).
-   - Kalkulasi harga real-time dan pratinjau modal Draft Pesanan berbahasa Indonesia (`DrinkDraftPreviewDialog`) dengan payload JSON internal di `DrinkDraftHandoff` per sesi akun.
-3. **Friends Order Room (`FriendsOrderControl`):**
-   - Pembuatan room pemesanan grup, bergabung lewat kode 8 karakter melalui RPC server-side `join_room_by_code`, validasi harga & opsi di server, penguncian room oleh host (`LockRoomAsync`), serta sinkronisasi Realtime (`supabase_realtime`).
-4. **Live Brew Tracker (`BrewTrackerControl`):**
-   - Pelacakan antrean & status pesanan (`Waiting` -> `Preparing` -> `Ready` -> `Completed`) beserta riwayat transisi (`public.order_status_history`).
-   - Customer hanya melihat pesanan miliknya atau room yang diikuti tanpa kontrol ubah status; Staff dan Admin dapat memajukan status secara berurutan.
-5. **Sweet Rewards Club (`SweetRewardsControl`):**
-   - Menampilkan saldo poin yang dihitung dari ledger `public.reward_transactions`, daftar `public.reward_catalog`, serta riwayat transaksi poin.
-   - *Status saat ini:* penukaran reward dari aplikasi sengaja dinonaktifkan (`RewardsService.RedeemBackendApproved = False`) karena RPC penukaran menunggu review/aktivasi terpisah, dan katalog reward produksi saat ini masih kosong (`0` item).
+Aplikasi desktop manajemen coffee shop berbasis **VB.NET Windows Forms** (`.NET 10`) dan **Supabase / PostgreSQL** yang dikembangkan sebagai proyek mata kuliah **Pemrograman Visual (Kelompok 3)**. CuppaClub menghubungkan pengalaman pemesanan pelanggan di gerai dengan operasional barista/kasir dan pengelolaan katalog oleh Admin dalam satu aplikasi terintegrasi.
 
 ---
 
-## 2. Pembagian Role & Keamanan Database
+## 1. Tentang Proyek
 
-Hak akses ditegakkan di **PostgreSQL Row Level Security (RLS)**, privilege tabel/kolom, dan fungsi `SECURITY DEFINER`:
-
-- **`customer`:** Role default untuk seluruh pendaftaran baru (`handle_new_user()` mengabaikan `user_metadata`). Hanya membaca/menulis data miliknya atau room yang diikuti; tidak dapat mengubah `profiles.role` maupun `orders.status`.
-- **`staff`:** `is_staff()` mengembalikan `true` untuk `staff` dan `admin`. Staff dapat membaca antrean `orders` dan memperbarui kolom `orders.status` secara berurutan. Staff **tidak dapat** mengubah katalog menu, opsi menu, katalog reward, foto `menu-photos`, role pengguna, maupun kolom sensitif `orders` (`customer_id`, `discount_amount`, `subtotal`, `total_amount`, `order_number`, `payment_status`).
-- **`admin`:** `is_admin()` hanya bernilai `true` untuk `profiles.role = 'admin'`. Admin mengelola katalog `menu_items`, `menu_options`, `reward_catalog`, foto bucket `menu-photos`, pengaturan koneksi Supabase di aplikasi, serta promosi/demosi `customer <-> staff` melalui RPC `set_user_role` (tidak dapat menurunkan diri sendiri atau mengubah akun `admin` lain).
-- **Keterbatasan UI saat ini:** Penghapusan baris `menu_items`, pengelolaan `reward_catalog`, serta pembatalan/penghapusan `orders` dan `order_rooms` belum memiliki tombol khusus di aplikasi desktop dan dikelola via kebijakan database/Dashboard pemilik proyek.
-
-Panduan bootstrap Admin pertama dan checklist verifikasi keamanan tersedia di [ADMIN_BOOTSTRAP.md](docs/team/ADMIN_BOOTSTRAP.md).
+CuppaClub dirancang untuk menyatukan alur layanan kedai kopi modern di desktop Windows, mencakup otentikasi berbasis peran, katalog menu dengan foto produk, kustomisasi minuman, pemesanan kelompok (*Friends Order Room*), pelacakan status pembuatan minuman secara langsung (*Live Brew Tracker*), simulasi konfirmasi pembayaran kasir, serta sistem loyalitas poin (*Sweet Rewards Club*).
 
 ---
 
-## 3. Struktur Repository & Urutan Skema Database
+## 2. Fitur Utama
+
+1. **Authentication & Role Management (`AuthService`, `LoginForm`):**
+   - Pendaftaran dan masuk menggunakan email & password Supabase Auth.
+   - Pemisahan peran `customer`, `staff`, dan `admin` langsung dari database (`public.profiles.role`), termasuk pembatasan kontrol UI dan RLS server-side.
+2. **Menu Gallery (`MenuGalleryControl`, `MenuService`, `MenuItemEditorForm`):**
+   - Katalog kategori *Coffee*, *Non-Coffee*, *Pastry*, dan *Dessert* dengan pencarian real-time, filter kategori, toggle item habis, dan panel detail.
+   - Pengelolaan menu (tambah, ubah, atur ketersediaan, upload foto ke bucket `menu-photos` format JPG/JPEG/PNG maks 2 MB) dibatasi khusus untuk **Admin**.
+   - Delapan aset foto menu asli berlisensi terbuka tersedia pada [assets/menu-photos/](assets/menu-photos/) beserta kredit pada [MENU_PHOTO_CREDITS.md](docs/assets/MENU_PHOTO_CREDITS.md) *(menunggu upload ke bucket `menu-photos` Production oleh Admin)*.
+3. **My Drink Creator (`DrinkCreatorControl`, `DrinkOptionService`):**
+   - Kustomisasi opsi terstruktur per item menu (ukuran, gula, es, jenis susu, topping, tambahan espresso), jumlah, dan catatan.
+   - Kalkulasi harga dasar + tambahan opsi otomatis, dialog ringkasan draft bebas JSON teknis (`DrinkDraftPreviewDialog`), penyimpanan draft terisolasi per akun (`DrinkDraftHandoff`), serta tombol navigasi cepat ke **Friends Order Room**.
+4. **Friends Order Room (`FriendsOrderControl`, `FriendsOrderService`):**
+   - Pembuatan room pemesanan grup dengan kode undangan acak 8 karakter, bergabung lewat kode melalui RPC `join_room_by_code`, daftar pesanan per anggota, dan sinkronisasi total grup.
+   - Validasi harga dan opsi item oleh trigger server PostgreSQL (`enforce_order_item_pricing_and_options`), penguncian room oleh host (`open -> locked`), serta pengiriman pesanan grup via RPC `submit_room_order` (`locked -> submitted`) dan tombol navigasi **Pantau Pesanan** ke Live Brew Tracker.
+5. **Live Brew Tracker (`BrewTrackerControl`, `BrewTrackerService`):**
+   - Pemantauan antrean berurutan `Waiting -> Preparing -> Ready -> Completed` beserta pencatatan riwayat otomatis (`public.order_status_history`).
+   - Memisahkan label `Pesanan Grup` dari pesanan solo; menyaring agar pesanan grup yang masih `open`/`locked` belum masuk antrean Staff sebelum `submitted`.
+   - Dukungan pembaruan Supabase Realtime disertai *fallback polling* setiap 25 detik dan *reconnect* 15 detik bila koneksi Realtime terganggu.
+6. **Payment Simulation (`ConfirmOrderPaymentSimAsync` & panel aksi Staff):**
+   - Staff dan Admin dapat mengonfirmasi pembayaran **simulasi kasir** (`payment_status = 'paid_sim'`) melalui RPC `confirm_order_payment_sim` dengan validasi idempotent dan tampilan penegasan bahwa fitur ini **bukan transaksi pembayaran uang nyata**.
+   - Customer dilarang mengubah kolom `payment_status` maupun nominal order.
+7. **Sweet Rewards Club (`SweetRewardsControl`, `RewardsService`, `SweetRewardsPolicy`):**
+   - Menampilkan saldo poin yang dihitung dari ledger `public.reward_transactions`, daftar `public.reward_catalog`, serta riwayat poin (`Poin masuk`, `Penukaran`, `Penyesuaian`).
+   - Kebijakan rancangan lokal telah disiapkan (`1 poin per Rp5.000`, aktif ketika `paid_sim` **dan** `Completed`, reversal khusus Admin dengan audit lengkap, pemblokiran penukaran saat saldo negatif/kurang/habis).
+   - **Status saat ini:** Penukaran poin dari UI masih sengaja dinonaktifkan (`RewardsService.RedeemBackendApproved = False`), migrasi earn/redeem/reversal masih menunggu penerapan di Production, dan isi `reward_catalog` Production masih menunggu penetapan harga poin final.
+
+---
+
+## 3. Pembagian Peran Pengguna (User Roles)
+
+| Peran | Hak Akses Aplikasi & Database | Batasan Keamanan |
+|---|---|---|
+| **Customer** (`customer`) | Membaca menu tersedia, mengkustomisasi minuman, membuat/bergabung Friends Order Room, mengunci/mengirim room milik sendiri, memantau pesanan milik sendiri/room, melihat saldo & riwayat poin sendiri. | Role default semua pendaftaran baru; tidak dapat mengubah `profiles.role`, `orders.status`, `orders.payment_status`, nominal order, atau melihat pesanan Customer lain. |
+| **Staff** (`staff`) | Melihat antrean order solo dan group order yang sudah `submitted`, memajukan status `Waiting -> Preparing -> Ready -> Completed`, mengonfirmasi pembayaran simulasi (`confirm_order_payment_sim`). | Tidak dapat mengelola katalog menu/opsi, foto `menu-photos`, `reward_catalog`, role pengguna, maupun melakukan `reverse_reward_earn`. |
+| **Admin** (`admin`) | Seluruh hak Staff ditambah manajemen `menu_items`, `menu_options`, upload foto bucket `menu-photos`, pengaturan koneksi Supabase di aplikasi, serta mengubah peran `customer <-> staff` melalui RPC `set_user_role`. | Tidak dapat menurunkan peran dirinya sendiri atau memodifikasi akun `admin` lain lewat RPC. |
+
+---
+
+## 4. Technology Stack
+
+- **Bahasa & UI:** VB.NET (`Option Strict On`), Windows Forms (`.NET 10.0-windows`, `PerMonitorV2`)
+- **Backend & Database:** Supabase (Auth, PostgREST, Realtime, Storage) + PostgreSQL 18
+- **SDK Client:** `Supabase` NuGet `8.12.0`
+- **Pengujian Lokal:** `xUnit` (`CuppaClub.Tests`) + skrip uji transaksional PostgreSQL 18 (`psql`)
+
+---
+
+## 5. Arsitektur Aplikasi
+
+```text
+[Forms / UserControls]  ──▶  [Services (Business & Guard)]  ──▶  [Supabase SDK 8.12.0]
+  MenuGalleryControl           MenuService / DrinkOptionService     PostgREST (RLS + Triggers)
+  DrinkCreatorControl          FriendsOrderService                  Auth JWT (auth.uid)
+  FriendsOrderControl          BrewTrackerService                   RPC (SECURITY DEFINER)
+  BrewTrackerControl           RewardsService / SweetRewardsPolicy  Realtime (supabase_realtime)
+  SweetRewardsControl          AuthService / AppSession             Storage (menu-photos)
+```
+
+Operasi sensitif (keanggotaan room via kode undangan, validasi harga dan opsi item, transisi `submit_room_order`, konfirmasi `confirm_order_payment_sim`, pemberian poin, reversal Admin, dan penukaran reward) dijalankan melalui trigger serta fungsi PostgreSQL `SECURITY DEFINER` dengan `search_path` terkunci agar tidak dapat dimanipulasi dari sisi klien desktop.
+
+---
+
+## 6. Struktur Proyek
 
 ```text
 CuppaClub.slnx
+appsettings.example.json
+assets/
+  menu-photos/                  # 8 foto menu asli terkompresi (JPG 960x600)
 CuppaClub/
-  Core/                 # AppConfig, AppSession, AppTheme, FeatureRegistry
-  Features/             # 5 UserControl fitur utama + ComingSoonControl
-  Forms/                # FrmMain, LoginForm, MenuItemEditorForm, SupabaseConfigForm
-  Models/               # Model PostgREST & DTO handoff
-  Services/             # AuthService, MenuService, DrinkOptionService, FriendsOrderService, BrewTrackerService, RewardsService
-  My Project/           # PublishProfiles/FolderProfile.pubxml & Application settings
+  Core/                         # AppConfig, AppSession, AppTheme, FeatureRegistry
+  Features/                     # 5 modul UserControl + ComingSoonControl
+  Forms/                        # FrmMain, LoginForm, MenuItemEditorForm, SupabaseConfigForm
+  Models/                       # DTO & model PostgREST
+  Services/                     # AuthService, MenuService, DrinkOptionService, FriendsOrderService,
+                                # BrewTrackerService, RewardsService, SweetRewardsPolicy, SupabaseClientProvider
+  My Project/                   # FolderProfile.pubxml (Publish win-x64)
+CuppaClub.Tests/                # Proyek unit test & simulator in-memory xUnit
+docs/
+  assets/MENU_PHOTO_CREDITS.md  # Sumber, lisensi & status upload 8 foto menu
+  team/                         # Panduan deploy, bootstrap admin, proposal rewards, checklist E2E
+  finalization/                 # Laporan final proyek
 supabase/
-  schema.sql            # Skema baseline 10 tabel, bucket menu-photos, trigger & RLS awal
-  seed_menu.sql         # Seed 8 item menu & opsi kustomisasi
-  migrations/           # Migrasi inkremental & hardening
-  tests/                # Stub uji lokal, script uji role/Storage API (verify_role_matrix.ps1)
-docs/team/              # Panduan deployment, bootstrap Admin, dan checklist E2E
+  schema.sql                    # Skema dasar 10 tabel, bucket menu-photos & RLS baseline
+  seed_menu.sql                 # Seed awal 8 item menu & opsi
+  migrations/                   # 6 migrasi aktif + 2 migrasi hardening/rewards bertahap
+  tests/                        # Uji PostgreSQL lokal & verifikasi matrix role
 ```
-
-### Urutan Migrasi yang Diterapkan di Produksi (`6` Migrasi Aktif)
-1. [schema.sql](supabase/schema.sql)
-2. [20261129032253_secure_order_rooms_rls_and_rpc.sql](supabase/migrations/20261129032253_secure_order_rooms_rls_and_rpc.sql)
-3. [20261129032257_friends_order_room_order_sync_and_guards.sql](supabase/migrations/20261129032257_friends_order_room_order_sync_and_guards.sql)
-4. [20261129032300_enable_realtime_publication_friends_order.sql](supabase/migrations/20261129032300_enable_realtime_publication_friends_order.sql)
-5. [20261129032405_security_hardening.sql](supabase/migrations/20261129032405_security_hardening.sql)
-6. [20261129040000_admin_staff_role_separation.sql](supabase/migrations/20261129040000_admin_staff_role_separation.sql)
-7. [20261129142000_restrict_orders_update_columns.sql](supabase/migrations/20261129142000_restrict_orders_update_columns.sql)
-8. [seed_menu.sql](supabase/seed_menu.sql)
-
-*(Catatan: [20261128_sweet_rewards_redeem_rpc.sql](supabase/migrations/20261128_sweet_rewards_redeem_rpc.sql) belum diterapkan ke produksi sehingga fitur penukaran reward tetap terkunci di aplikasi.)*
 
 ---
 
-## 4. Cara Build, Menjalankan Lokal & Publish
+## 7. Prasyarat Lingkungan
 
-### Prasyarat
-- Windows 10/11 (x64)
-- `.NET 10 SDK` (target `net10.0-windows`)
+- Sistem operasi **Windows 10 / Windows 11 (x64)**
+- **.NET 10 SDK** (untuk build, test, dan publish) atau **.NET Desktop Runtime** (jika menjalankan paket rilis self-contained tidak diperlukan runtime terpisah)
+- Koneksi internet ke proyek Supabase aktif (`SupabaseUrl` HTTPS dan publishable/anon key)
+- Opsional (untuk uji database lokal): PostgreSQL 18 (`psql`, `initdb`, `pg_ctl`)
 
-### Konfigurasi Lokal (Jangan Commit ke Git)
-1. Salin `appsettings.example.json` di root menjadi `CuppaClub/appsettings.json` (atau `appsettings.local.json` untuk development lokal; keduanya diabaikan oleh `.gitignore`).
-2. Isi **Project URL** dan **Publishable / Anon Key** Supabase Anda:
+---
+
+## 8. Instalasi & Konfigurasi Awal
+
+1. Clone repository dan masuk ke direktori proyek:
+   ```powershell
+   git clone https://github.com/FikriYuzaki/projek_vispro_kelompok3.git
+   cd projek_vispro_kelompok3
+   ```
+2. Restore dependensi dan buka `CuppaClub.slnx` di Visual Studio 2026 atau gunakan `.NET CLI`:
+   ```powershell
+   dotnet restore CuppaClub.slnx
+   ```
+3. Salin [appsettings.example.json](appsettings.example.json) menjadi `CuppaClub/appsettings.json` *(file diabaikan oleh `.gitignore`, jangan pernah di-commit)* dan isi nilai konfigurasi proyek Anda:
    ```json
    {
      "SupabaseUrl": "https://YOUR_PROJECT_REF.supabase.co",
      "SupabaseAnonKey": "sb_publishable_YOUR_PUBLISHABLE_OR_ANON_KEY"
    }
    ```
-3. **Dilarang keras** memasukkan `sb_secret_`, JWT `service_role`, password database, atau connection string PostgreSQL ke `appsettings.json` maupun repository.
+   **Peringatan keamanan:** Dilarang keras memasukkan key `sb_secret_`, JWT `service_role`, password database, atau connection string PostgreSQL ke `appsettings.json` maupun repository.
 
-### Perintah Build & Run
+---
+
+## 9. Penyiapan Database & Migrasi
+
+Skema dan migrasi berada di folder [supabase/](supabase/).
+
+1. **Baseline & 6 Migrasi Aktif Production:**
+   1. [schema.sql](supabase/schema.sql)
+   2. [20261129032253_secure_order_rooms_rls_and_rpc.sql](supabase/migrations/20261129032253_secure_order_rooms_rls_and_rpc.sql)
+   3. [20261129032257_friends_order_room_order_sync_and_guards.sql](supabase/migrations/20261129032257_friends_order_room_order_sync_and_guards.sql)
+   4. [20261129032300_enable_realtime_publication_friends_order.sql](supabase/migrations/20261129032300_enable_realtime_publication_friends_order.sql)
+   5. [20261129032405_security_hardening.sql](supabase/migrations/20261129032405_security_hardening.sql)
+   6. [20261129040000_admin_staff_role_separation.sql](supabase/migrations/20261129040000_admin_staff_role_separation.sql)
+   7. [20261129142000_restrict_orders_update_columns.sql](supabase/migrations/20261129142000_restrict_orders_update_columns.sql)
+   8. [seed_menu.sql](supabase/seed_menu.sql)
+2. **Dua Migrasi Hardening & Sweet Rewards Tahap Final (Siap Review Sebelum Penerapan ke Production):**
+   - [20261129180000_harden_orders_rooms_and_payment_rpc.sql](supabase/migrations/20261129180000_harden_orders_rooms_and_payment_rpc.sql) (isolasi antrean Staff hingga `submitted`, `submit_room_order`, `confirm_order_payment_sim`, penguncian transisi room)
+   - [20261129181000_sweet_rewards_earn_redeem_reversal.sql](supabase/migrations/20261129181000_sweet_rewards_earn_redeem_reversal.sql) (menggantikan draft `20261128_sweet_rewards_redeem_rpc.sql`: earn 1 poin/Rp5.000, reversal Admin, redeem atomik & idempotent, ledger immutable, FK `ON DELETE RESTRICT`)
+
+Panduan lengkap bootstrap Admin pertama, konfigurasi runtime, backup `pg_dump`, dan pemulihan tersedia di [DEPLOYMENT.md](docs/team/DEPLOYMENT.md) dan [ADMIN_BOOTSTRAP.md](docs/team/ADMIN_BOOTSTRAP.md).
+
+---
+
+## 10. Build, Menjalankan & Publish Windows x64
+
 ```powershell
-dotnet build CuppaClub.slnx --configuration Debug
-dotnet build CuppaClub.slnx --configuration Release
+# Build Debug dan Release
+dotnet build CuppaClub/CuppaClub.vbproj -c Debug
+dotnet build CuppaClub/CuppaClub.vbproj -c Release
+
+# Jalankan aplikasi desktop
 dotnet run --project CuppaClub/CuppaClub.vbproj
-```
 
-### Publish & Distribusi Windows (`win-x64`)
-Gunakan profil resmi `FolderProfile` (target self-contained `win-x64`, `PublishSingleFile=false` agar `appsettings.json` tetap terbaca):
-```powershell
+# Publish paket distribusi self-contained win-x64
 dotnet publish CuppaClub/CuppaClub.vbproj -p:PublishProfile=FolderProfile
 ```
-Lihat langkah lengkap verifikasi paket, backup database via Session Pooler, dan pemulihan di [DEPLOYMENT.md](docs/team/DEPLOYMENT.md).
+
+Target `ValidatePackagedSupabaseConfig` di [CuppaClub.vbproj](CuppaClub/CuppaClub.vbproj) otomatis membatalkan publish jika `CuppaClub/appsettings.json` belum ada, memakai placeholder, bukan HTTPS, atau mengandung secret key.
 
 ---
 
-## 5. Status Pengujian & Keterbatasan Terkini
+## 11. Pengujian
 
-Hasil pengujian tercatat di [E2E_VERIFICATION_CHECKLIST.md](docs/team/E2E_VERIFICATION_CHECKLIST.md):
-- **Keamanan DB & Privilege (`BEGIN ... ROLLBACK`):** RLS `10/10` tabel `public`, `12/12` fungsi `SECURITY DEFINER`, pemisahan Admin/Staff/Customer, dan pembatasan `public.orders` hanya `UPDATE (status)` telah terverifikasi.
-- **Manual E2E Fase 1 (Non-Destructive):** `14 PASS`, `2 PARTIAL` (`CST-05` Customer uji belum memiliki pesanan; `CST-06` katalog reward kosong), `0 FAIL`.
-- **Retest Perbaikan UX:** `UX-01` (ringkasan draft tanpa JSON), `UX-02` (layout tombol modal), dan `UX-03` (tombol `Muat Ulang`) berstatus **`FIXED & VERIFIED`** (`PASS`).
-- **Skenario belum dijalankan (`NOT TESTED`):** Fase 2 write di produksi (`CST-04`, `STF-04`, `ADM-03`, `ADM-04`, `ADM-05`), pengecualian risiko produksi (`EXC-01`–`EXC-03`), serta uji HTTP end-to-end Storage API menggunakan [verify_role_matrix.ps1](supabase/tests/verify_role_matrix.ps1).
-- **Konten produksi yang belum lengkap:** Foto 8 item menu (`UX-04`) dan data `reward_catalog` (`UX-05`) masih kosong dan menunggu pengisian oleh Admin.
+```powershell
+# Jalankan seluruh unit test & simulator in-memory (64 tests)
+dotnet test CuppaClub.Tests/CuppaClub.Tests.csproj
+```
+
+Ringkasan hasil pengujian terverifikasi pada kode saat ini:
+- **Unit & Simulator In-Memory (`CuppaClub.Tests`):** `64/64 PASS` (transisi status Brew Tracker, format opsi tanpa JSON mentah, validasi lock/submit room, filter antrean Staff vs `open`/`locked`/`submitted`/`solo`, kalkulasi rasio Rp5.000, guard saldo negatif/kurang/stok, simulasi idempotensi & koncurrency, isolasi draft per user, filter ekstensi foto GDI+, mapping error RPC).
+- **Integrasi PostgreSQL 18.6 Lokal Disposable (`verify_feature_completion_rollback.sql`):** `32/32` assertion `PASS` + idempotensi penerapan 2x berturut-turut untuk kedua migrasi baru + uji concurrency 2 koneksi paralel `psql` pada `redeem_reward` (`1` sukses stok `1->0`, `1` ditolak `out_of_stock`).
+- **Manual E2E Fase 1 Production:** `14 PASS`, `2 PARTIAL`, `0 FAIL` tercatat di [E2E_VERIFICATION_CHECKLIST.md](docs/team/E2E_VERIFICATION_CHECKLIST.md); retest `UX-01` s.d. `UX-03` berstatus `FIXED & VERIFIED`.
 
 ---
 
-## 6. Dokumentasi Terkait
+## 12. Catatan Keamanan
 
-- [Panduan Publish, Backup & Deployment](docs/team/DEPLOYMENT.md)
-- [Prosedur Bootstrap Admin & Pemisahan Role](docs/team/ADMIN_BOOTSTRAP.md)
-- [Checklist & Hasil Pengujian Manual E2E](docs/team/E2E_VERIFICATION_CHECKLIST.md)
-- [Panduan Handoff Tim Pengembangan](docs/team/README.md)
+- **Row Level Security (RLS) & Least Privilege:** Role `anon` hanya membaca katalog menu/opsi/reward dan tidak memiliki akses ke tabel order maupun ledger poin. Pembaruan langsung `public.orders` bagi `authenticated` dibatasi hanya ke kolom `status` untuk `is_staff()`.
+- **Proteksi Ledger Loyalty:** Hak tulis langsung pada `public.reward_transactions` dicabut dari seluruh role klien; trigger `trg_reward_transactions_immutable` memblokir `UPDATE`/`DELETE`; seluruh FK diset `ON DELETE RESTRICT`.
+- **Pembayaran Simulasi:** Status `paid_sim` melalui `confirm_order_payment_sim` hanya merupakan **simulasi pembayaran kasir** untuk keperluan demonstrasi alur kerja aplikasi dan **bukan sistem pembayaran daring atau gateway finansial sungguhan**.
+
+---
+
+## 13. Tim Pengembang & Kredit
+
+Anggota Tim Kelompok 3 Pemrograman Visual (berdasarkan pembagian modul pada [FeatureRegistry.vb](CuppaClub/Core/FeatureRegistry.vb) dan [docs/team/README.md](docs/team/README.md)):
+
+- **Fikri** (`menu-gallery`, integrasi database, keamanan, dan rilis)
+- **Habil** (`drink-creator`, kustomisasi minuman & draft handoff)
+- **Nisa** (`friends-order`, room pemesanan kelompok & sinkronisasi anggota)
+- **Nita** (`brew-tracker`, pemantauan status & riwayat pembuatan)
+- **Visel** (`sweet-rewards`, saldo loyalitas, proposal kebijakan & ledger poin)
+
+---
+
+## 14. Status Proyek Saat Ini
+
+| Komponen | Status | Keterangan |
+|---|---|---|
+| Aplikasi Desktop & Build Debug/Release/Publish | **Siap** | `0 Warning`, `0 Error`, paket Windows x64 tervalidasi |
+| Unit Test & Integrasi PostgreSQL 18 Lokal | **Lulus** | `64/64` unit test & `32/32` assertion SQL lokal PASS |
+| Foto 8 Menu | **Aset Siap (Upload Terblokir)** | 8 foto asli JPG `960x600` berlisensi terbuka tersedia di [assets/menu-photos/](assets/menu-photos/) + [MENU_PHOTO_CREDITS.md](docs/assets/MENU_PHOTO_CREDITS.md); menunggu upload ke bucket `menu-photos` Production |
+| 2 Migrasi Tahap Final (`20261129180000` & `20261129181000`) | **Teruji Lokal (Belum di Production)** | Menunggu penerapan aman ke Production beserta verifikasi Supabase Realtime WebSocket langsung |
+| Sweet Rewards Redemption & Katalog Production | **Terkunci Sengaja** | `RedeemBackendApproved = False`; kandidat katalog `100/250/350` menunggu persetujuan final sebelum seeding dan aktivasi |
+| Pembayaran | **Simulasi Kasir (`paid_sim`)** | Bukan sistem pembayaran nyata |
+
+Untuk detail pelacakan dan dokumentasi lengkap, lihat [FINAL_PROJECT_COMPLETION_REPORT.md](docs/finalization/FINAL_PROJECT_COMPLETION_REPORT.md), [DEPLOYMENT.md](docs/team/DEPLOYMENT.md), dan [SWEET_REWARDS_EARN_PROPOSAL.md](docs/team/SWEET_REWARDS_EARN_PROPOSAL.md).

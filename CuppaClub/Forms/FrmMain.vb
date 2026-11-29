@@ -29,6 +29,7 @@ Public Class FrmMain
 
         AddHandler AppSession.SessionChanged, AddressOf OnSessionChanged
         AddHandler SupabaseClientProvider.ConfigurationChanged, AddressOf OnConfigurationChanged
+        AddHandler FeatureRegistry.NavigationRequested, AddressOf OnNavigationRequested
 
         RefreshAccountUi()
 
@@ -151,6 +152,18 @@ Public Class FrmMain
         End If
     End Sub
 
+    Private Sub OnNavigationRequested(featureId As String)
+        If IsDisposed OrElse String.IsNullOrWhiteSpace(featureId) Then Return
+        If InvokeRequired Then
+            BeginInvoke(New Action(Of String)(AddressOf OnNavigationRequested), featureId)
+            Return
+        End If
+        Dim target = FeatureRegistry.FindFeatureById(featureId)
+        If target IsNot Nothing Then
+            SelectFeature(target)
+        End If
+    End Sub
+
     Private Sub RefreshAccountUi()
         If AppSession.IsAuthenticated Then
             Dim user = AppSession.CurrentUser
@@ -249,6 +262,7 @@ Public Class FrmMain
         If _runtimeInitialized Then
             RemoveHandler AppSession.SessionChanged, AddressOf OnSessionChanged
             RemoveHandler SupabaseClientProvider.ConfigurationChanged, AddressOf OnConfigurationChanged
+            RemoveHandler FeatureRegistry.NavigationRequested, AddressOf OnNavigationRequested
             _runtimeInitialized = False
         End If
         If _activeView IsNot Nothing Then
