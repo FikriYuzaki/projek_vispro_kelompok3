@@ -24,6 +24,12 @@ Namespace Core
             End Get
         End Property
 
+        Public Shared ReadOnly Property IsAdmin As Boolean
+            Get
+                Return _currentUser IsNot Nothing AndAlso _currentUser.IsAdmin
+            End Get
+        End Property
+
         Public Shared ReadOnly Property IsStaff As Boolean
             Get
                 Return _currentUser IsNot Nothing AndAlso _currentUser.IsStaff

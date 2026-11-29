@@ -170,7 +170,7 @@ Public Class FrmMain
 
     Private Sub RefreshConnectionUi()
         Dim configured = SupabaseClientProvider.IsConfigured
-        Dim showConnectionControls = (Not configured) OrElse AppSession.IsStaff
+        Dim showConnectionControls = (Not configured) OrElse AppSession.IsAdmin
 
         _sidebarConnBtn.Visible = showConnectionControls
         _headerConnectionBtn.Visible = showConnectionControls

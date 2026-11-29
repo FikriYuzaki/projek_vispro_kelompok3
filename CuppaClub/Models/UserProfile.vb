@@ -32,6 +32,13 @@ Namespace Models
         Public Property CreatedAt As DateTimeOffset?
 
         <JsonIgnore>
+        Public ReadOnly Property IsAdmin As Boolean
+            Get
+                Return String.Equals(Role, "admin", StringComparison.OrdinalIgnoreCase)
+            End Get
+        End Property
+
+        <JsonIgnore>
         Public ReadOnly Property IsStaff As Boolean
             Get
                 Return String.Equals(Role, "staff", StringComparison.OrdinalIgnoreCase) OrElse

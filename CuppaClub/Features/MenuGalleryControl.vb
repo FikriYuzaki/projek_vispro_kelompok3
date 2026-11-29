@@ -378,8 +378,8 @@ Namespace Features
                 _detailCustomNoteLabel.ForeColor = AppTheme.TextSecondary
             End If
 
-            _staffActionsPanel.Visible = AppSession.IsStaff
-            If AppSession.IsStaff Then
+            _staffActionsPanel.Visible = AppSession.IsAdmin
+            If AppSession.IsAdmin Then
                 _toggleAvailabilityBtn.Text = If(item.IsAvailable, "Tandai Habis", "Tandai Tersedia")
             End If
 
@@ -520,10 +520,10 @@ Namespace Features
                 Case GalleryViewState.EmptyDatabase
                     AppTheme.ApplyStatusTag(_stateBadge, "Data Kosong", AppTheme.TaupeTint, AppTheme.TaupeText)
                     _stateTitle.Text = "Belum Ada Item Menu di Supabase"
-                    _stateMessage.Text = If(AppSession.IsStaff,
+                    _stateMessage.Text = If(AppSession.IsAdmin,
                         "Tabel menu_items masih kosong. Tambahkan item menu pertama langsung dari tombol di bawah atau jalankan supabase/seed_menu.sql.",
-                        "Tabel menu_items masih kosong. Hubungi staf cafe atau jalankan supabase/seed_menu.sql di SQL Editor Supabase.")
-                    _stateActionBtn.Text = If(AppSession.IsStaff, "+ Tambah Menu", "Muat Ulang")
+                        "Tabel menu_items masih kosong. Hubungi admin cafe atau jalankan supabase/seed_menu.sql di SQL Editor Supabase.")
+                    _stateActionBtn.Text = If(AppSession.IsAdmin, "+ Tambah Menu", "Muat Ulang")
                     AppTheme.StylePrimaryButton(_stateActionBtn)
 
                 Case GalleryViewState.EmptyFilter
@@ -558,7 +558,7 @@ Namespace Features
                 Case GalleryViewState.ErrorState
                     LoadMenuAsync()
                 Case GalleryViewState.EmptyDatabase
-                    If AppSession.IsStaff Then
+                    If AppSession.IsAdmin Then
                         OnAddMenuClick(sender, e)
                     Else
                         LoadMenuAsync()
@@ -588,7 +588,7 @@ Namespace Features
         End Sub
 
         Private Sub OnAddMenuClick(sender As Object, e As EventArgs)
-            If Not AppSession.IsStaff Then Return
+            If Not AppSession.IsAdmin Then Return
 
             Using dlg As New MenuItemEditorForm()
                 If dlg.ShowDialog(FindForm()) = DialogResult.OK Then
@@ -601,7 +601,7 @@ Namespace Features
         End Sub
 
         Private Sub OnEditSelectedClick(sender As Object, e As EventArgs)
-            If Not AppSession.IsStaff Then Return
+            If Not AppSession.IsAdmin Then Return
             Dim selected = _filteredItems.FirstOrDefault(Function(x) String.Equals(x.Id, _selectedItemId, StringComparison.Ordinal))
             If selected Is Nothing Then Return
 
@@ -614,7 +614,7 @@ Namespace Features
         End Sub
 
         Private Async Sub OnToggleAvailabilityClick(sender As Object, e As EventArgs)
-            If Not AppSession.IsStaff Then Return
+            If Not AppSession.IsAdmin Then Return
             Dim selected = _filteredItems.FirstOrDefault(Function(x) String.Equals(x.Id, _selectedItemId, StringComparison.Ordinal))
             If selected Is Nothing OrElse String.IsNullOrWhiteSpace(selected.Id) Then Return
 
@@ -675,11 +675,11 @@ Namespace Features
         End Sub
 
         Private Sub UpdateStaffControlsVisibility()
-            _addMenuBtn.Visible = AppSession.IsStaff
+            _addMenuBtn.Visible = AppSession.IsAdmin
             LayoutToolbar()
             Dim selected = _filteredItems.FirstOrDefault(Function(x) String.Equals(x.Id, _selectedItemId, StringComparison.Ordinal))
-            _staffActionsPanel.Visible = AppSession.IsStaff AndAlso selected IsNot Nothing
-            If AppSession.IsStaff AndAlso selected IsNot Nothing Then
+            _staffActionsPanel.Visible = AppSession.IsAdmin AndAlso selected IsNot Nothing
+            If AppSession.IsAdmin AndAlso selected IsNot Nothing Then
                 _toggleAvailabilityBtn.Text = If(selected.IsAvailable, "Tandai Habis", "Tandai Tersedia")
             End If
         End Sub
