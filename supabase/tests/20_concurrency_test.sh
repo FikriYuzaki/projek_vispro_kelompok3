@@ -35,10 +35,10 @@ commit;
 SQL
 }
 
-count_ok() { # run N parallel jobs; echo number that exited 0
-  local ok=0 pid
+count_ok() { # run N parallel jobs; set $ok to number that exited 0 (must run in current shell, not $(...))
+  ok=0
+  local pid
   for pid in "$@"; do wait "$pid" && ok=$((ok+1)) || true; done
-  echo "$ok"
 }
 
 # A. Eight accounts-worth of requests from one user racing for the last unit of stock.
@@ -46,7 +46,7 @@ pids=()
 for i in $(seq 1 8); do
   redeem "$U1" "$R1" "$(printf '30000000-0000-0000-0000-%012d' "$i")" & pids+=($!)
 done
-ok=$(count_ok "${pids[@]}")
+count_ok "${pids[@]}"
 [ "$ok" = "1" ] || fail "stock race: expected 1 success, got $ok"
 [ "$(q -c "select stock_qty from public.reward_catalog where id='$R1'")" = "0" ] || fail "stock race: stock must be 0"
 [ "$(q -c "select count(*) from public.reward_transactions where user_id='$U1' and tx_type='redeem'")" = "1" ] || fail "stock race: expected 1 ledger row"
@@ -57,7 +57,7 @@ pids=()
 for i in $(seq 1 8); do
   redeem "$U2" "$R2" "$(printf '40000000-0000-0000-0000-%012d' "$i")" & pids+=($!)
 done
-ok=$(count_ok "${pids[@]}")
+count_ok "${pids[@]}"
 [ "$ok" = "2" ] || fail "balance race: expected 2 successes, got $ok"
 [ "$(q -c "select sum(points_delta) from public.reward_transactions where user_id='$U2'")" = "50" ] || fail "balance race: balance must be 50"
 [ "$(q -c "select stock_qty from public.reward_catalog where id='$R2'")" = "98" ] || fail "balance race: stock must be 98"
@@ -68,7 +68,7 @@ pids=()
 for i in $(seq 1 8); do
   redeem "$U3" "$R3" '50000000-0000-0000-0000-000000000001' & pids+=($!)
 done
-ok=$(count_ok "${pids[@]}")
+count_ok "${pids[@]}"
 [ "$ok" = "8" ] || fail "idempotency: expected all 8 calls to succeed, got $ok"
 [ "$(q -c "select count(*) from public.reward_transactions where user_id='$U3' and tx_type='redeem'")" = "1" ] || fail "idempotency: expected exactly 1 ledger row"
 [ "$(q -c "select stock_qty from public.reward_catalog where id='$R3'")" = "99" ] || fail "idempotency: stock must be 99"
