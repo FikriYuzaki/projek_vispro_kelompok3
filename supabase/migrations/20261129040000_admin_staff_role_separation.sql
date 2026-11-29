@@ -107,6 +107,7 @@ as $$
 declare
     v_actor_id uuid;
     v_normalized_role text;
+    v_target_role text;
 begin
     v_actor_id := auth.uid();
     if v_actor_id is null or not public.is_admin() then
@@ -130,16 +131,27 @@ begin
             using errcode = 'P0001';
     end if;
 
-    return query
-    update public.profiles p
-    set role = v_normalized_role
+    select p.role
+    into v_target_role
+    from public.profiles p
     where p.id = p_target_user_id
-    returning p.id, p.email, p.role;
+    for update;
 
     if not found then
         raise exception 'Target profile not found'
             using errcode = 'P0001';
     end if;
+
+    if v_target_role = 'admin' then
+        raise exception 'Cannot modify admin account role through this RPC'
+            using errcode = '42501';
+    end if;
+
+    return query
+    update public.profiles p
+    set role = v_normalized_role
+    where p.id = p_target_user_id
+    returning p.id, p.email, p.role;
 end;
 $$;
 

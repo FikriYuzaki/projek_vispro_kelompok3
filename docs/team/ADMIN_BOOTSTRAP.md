@@ -36,5 +36,30 @@ Setelah migrasi `20261129040000_admin_staff_role_separation.sql` diterapkan pada
 
 - RPC memverifikasi `public.is_admin()` di server.
 - Hanya mengizinkan target role `'customer'` atau `'staff'` (promosi `admin` baru tetap hanya melalui SQL Editor pemilik proyek).
-- Mencegah Admin menurunkan role dirinya sendiri melalui RPC.
+- Mencegah Admin menurunkan role dirinya sendiri maupun mengubah role akun `'admin'` lain melalui RPC.
+
+## 4. Checklist Sebelum & Sesudah Penerapan Migrasi ke Produksi
+
+1. **Verifikasi Backup (Wajib sebelum deploy):**
+   - Pastikan backup harian/point-in-time terbaru tersedia di **Supabase Dashboard -> Database -> Backups**.
+   - Jangan menjalankan migrasi `20261129040000_admin_staff_role_separation.sql` ke produksi sebelum backup terverifikasi.
+2. **Verifikasi SQL Pasca-Migrasi:**
+   ```sql
+   select proname, prosecdef, proconfig
+   from pg_proc
+   where pronamespace = 'public'::regnamespace
+     and proname in ('is_admin', 'is_staff', 'set_user_role')
+   order by proname;
+
+   select schemaname, tablename, policyname, cmd
+   from pg_policies
+   where (schemaname = 'public' and tablename in ('menu_items', 'menu_options', 'reward_catalog'))
+      or (schemaname = 'storage' and tablename = 'objects' and policyname like 'menu_photos_%')
+   order by schemaname, tablename, policyname;
+   ```
+3. **Verifikasi Live API dengan Akun Uji:**
+   - Siapkan environment variable akun uji terpisah (`CUPPACLUB_SUPABASE_URL`, `CUPPACLUB_SUPABASE_ANON_KEY`, `TEST_ADMIN_EMAIL`, `TEST_ADMIN_PASSWORD`, `TEST_STAFF_EMAIL`, `TEST_STAFF_PASSWORD`, `TEST_CUSTOMER_EMAIL`, `TEST_CUSTOMER_PASSWORD`, opsional `TEST_TARGET_CUSTOMER_ID`), lalu jalankan:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\supabase\tests\verify_role_matrix.ps1
+   ```
 
