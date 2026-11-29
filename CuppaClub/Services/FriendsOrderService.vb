@@ -1033,7 +1033,7 @@ Namespace Services
                ContainsAny(combined, "not found", "does not exist", "PGRST202", "42883", "schema cache") Then
                 Return New FriendsOrderException(
                     FriendsOrderErrorKind.RpcNotDeployed,
-                    "RPC 'join_room_by_code' belum tersedia di Supabase bersama. Informasikan Fikri untuk menerapkan migration 20261119_secure_order_rooms_rls_and_rpc.sql.",
+                    "RPC 'join_room_by_code' belum tersedia di Supabase bersama. Informasikan Fikri untuk menerapkan migration 20261129032253_secure_order_rooms_rls_and_rpc.sql.",
                     ex)
             End If
 

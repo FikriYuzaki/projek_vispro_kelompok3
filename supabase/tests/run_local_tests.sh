@@ -20,7 +20,7 @@ run() { psql -d "$DB" -v ON_ERROR_STOP=1 -q "$@"; }
 
 run -f "$HERE/00_supabase_stub.sql"
 run -f "$ROOT/supabase/schema.sql" >/dev/null
-run -f "$ROOT/supabase/migrations/20261119_secure_order_rooms_rls_and_rpc.sql" >/dev/null
+run -f "$ROOT/supabase/migrations/20261129032253_secure_order_rooms_rls_and_rpc.sql" >/dev/null
 run -f "$ROOT/supabase/migrations/20261128_sweet_rewards_redeem_rpc.sql"
 # Applying twice must be harmless.
 run -f "$ROOT/supabase/migrations/20261128_sweet_rewards_redeem_rpc.sql"

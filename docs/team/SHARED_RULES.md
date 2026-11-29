@@ -101,7 +101,7 @@ Bila perlu perubahan database:
 
 ### Status migration Friends Order Room
 
-Main memuat `supabase/migrations/20261119_secure_order_rooms_rls_and_rpc.sql` dan baseline schema dengan `join_room_by_code`. Pengujian PostgreSQL 18 yang dilaporkan adalah pengujian lokal terisolasi. Itu **tidak membuktikan migration sudah diterapkan ke proyek Supabase bersama**. Nisa harus menangani kegagalan RPC/migration dengan pesan yang jelas dan mengabari Fikri; jangan mengubah database bersama sendiri.
+Main memuat `supabase/migrations/20261129032253_secure_order_rooms_rls_and_rpc.sql` dan baseline schema dengan `join_room_by_code`. Pengujian PostgreSQL 18 yang dilaporkan adalah pengujian lokal terisolasi. Itu **tidak membuktikan migration sudah diterapkan ke proyek Supabase bersama**. Nisa harus menangani kegagalan RPC/migration dengan pesan yang jelas dan mengabari Fikri; jangan mengubah database bersama sendiri.
 
 ## 7. Data contract lintas fitur
 

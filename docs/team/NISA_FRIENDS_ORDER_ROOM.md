@@ -45,7 +45,7 @@ Buat ruang pemesanan bersama sehingga satu pelanggan dapat membuat room, membagi
 
 Jangan mengganti RPC dengan direct insert ke `room_members`. Jangan menampilkan daftar kode undangan.
 
-**Penting:** migration `20261119_secure_order_rooms_rls_and_rpc.sql` sudah ada di repository, tetapi pengujian PostgreSQL lokal tidak membuktikan bahwa migration sudah diterapkan ke Supabase proyek bersama. Jangan jalankan migration di Supabase bersama sendiri. Bila RPC belum ada/ditolak, tampilkan instruksi yang aman dan informasikan Fikri untuk menerapkan migration setelah review.
+**Penting:** migration `20261129032253_secure_order_rooms_rls_and_rpc.sql` sudah ada di repository, tetapi pengujian PostgreSQL lokal tidak membuktikan bahwa migration sudah diterapkan ke Supabase proyek bersama. Jangan jalankan migration di Supabase bersama sendiri. Bila RPC belum ada/ditolak, tampilkan instruksi yang aman dan informasikan Fikri untuk menerapkan migration setelah review.
 
 ### `orders` dan `order_items`
 
