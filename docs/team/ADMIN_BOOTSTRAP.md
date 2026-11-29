@@ -63,3 +63,17 @@ Setelah migrasi `20261129040000_admin_staff_role_separation.sql` diterapkan pada
    powershell -ExecutionPolicy Bypass -File .\supabase\tests\verify_role_matrix.ps1
    ```
 
+## 5. Status Final Verifikasi Keamanan Database (29 November 2026)
+
+1. **Bootstrap Admin & Pemisahan Role (`20261129040000_admin_staff_role_separation.sql`) - `PASS`:**
+   - Akun `ajafikri999@gmail.com` ditetapkan sebagai `'admin'`.
+   - Policy tulis pada `menu_items`, `menu_options`, `reward_catalog`, dan `storage.objects` (`menu-photos`) dibatasi hanya untuk `public.is_admin()`.
+   - Seluruh 10 tabel `public` mengaktifkan RLS; seluruh 12 fungsi `SECURITY DEFINER` mengunci `search_path` dan mencabut `EXECUTE` dari `public` dan `anon`.
+2. **Pembatasan Kolom `UPDATE` & Privilege `public.orders` (`20261129142000_restrict_orders_update_columns.sql`) - `PASS`:**
+   - Seluruh privilege langsung (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER`) dicabut dari `PUBLIC` dan `anon`.
+   - Privilege `UPDATE` tingkat tabel dicabut dari `authenticated` dan digantikan dengan `GRANT UPDATE (status) ON TABLE public.orders TO authenticated` bersama RLS `orders_staff_update`.
+   - Verifikasi `has_table_privilege`, `has_column_privilege`, serta simulasi `BEGIN; ... ROLLBACK;` memastikan Staff hanya dapat mengubah kolom `status`, Customer ditolak mengubah semua kolom, trigger perhitungan total & riwayat status (`SECURITY DEFINER`) tetap berjalan normal, dan perubahan data sensitif (`customer_id`, `discount_amount`, `subtotal`, `total_amount`, `order_number`, `payment_status`, `payment_method`, `room_id`) oleh Staff/Customer/Admin langsung via tabel ditolak (`42501`).
+   - Jika kelak Admin membutuhkan pembaruan transaksi di luar `status`, buat RPC `SECURITY DEFINER` terpisah dengan verifikasi `public.is_admin()`.
+3. **Storage API HTTP End-to-End & Uji Login Aplikasi Desktop - `BLOCKED` (menunggu kredensial akun uji):**
+   - Pengujian HTTP `POST`/`PATCH`/`DELETE` Storage bucket `menu-photos` melalui `verify_role_matrix.ps1` serta pengujian login interaktif Admin/Staff/Customer di aplikasi desktop `CuppaClub.exe` memerlukan password akun uji yang disuplai secara lokal oleh pemilik proyek tanpa disimpan di repository.
+
