@@ -76,6 +76,85 @@ Namespace Models
         Public Property AlreadySubmitted As Boolean
     End Class
 
+    Public NotInheritable Class PrivateOrderResult
+        <JsonPropertyName("order_id")>
+        Public Property OrderId As String = String.Empty
+
+        <JsonPropertyName("order_number")>
+        Public Property OrderNumber As String = String.Empty
+
+        <JsonPropertyName("status")>
+        Public Property Status As String = String.Empty
+
+        <JsonPropertyName("payment_status")>
+        Public Property PaymentStatus As String = String.Empty
+
+        <JsonPropertyName("payment_method")>
+        Public Property PaymentMethod As String = String.Empty
+
+        <JsonPropertyName("item_count")>
+        Public Property ItemCount As Integer
+
+        <JsonPropertyName("subtotal")>
+        Public Property Subtotal As Decimal
+
+        <JsonPropertyName("total_amount")>
+        Public Property TotalAmount As Decimal
+    End Class
+
+    Public NotInheritable Class DeleteRoomOrderItemResult
+        <JsonPropertyName("deleted_item_id")>
+        Public Property DeletedItemId As String = String.Empty
+
+        <JsonPropertyName("order_id")>
+        Public Property OrderId As String = String.Empty
+
+        <JsonPropertyName("room_id")>
+        Public Property RoomId As String = String.Empty
+
+        <JsonPropertyName("remaining_item_count")>
+        Public Property RemainingItemCount As Integer
+
+        <JsonPropertyName("order_subtotal")>
+        Public Property OrderSubtotal As Decimal
+
+        <JsonPropertyName("order_total_amount")>
+        Public Property OrderTotalAmount As Decimal
+    End Class
+
+    Public NotInheritable Class CancelRoomResult
+        <JsonPropertyName("room_id")>
+        Public Property RoomId As String = String.Empty
+
+        <JsonPropertyName("status")>
+        Public Property Status As String = String.Empty
+
+        <JsonPropertyName("cancelled_order_id")>
+        Public Property CancelledOrderId As String = String.Empty
+    End Class
+
+    Public NotInheritable Class ArchiveRoomResult
+        <JsonPropertyName("room_id")>
+        Public Property RoomId As String = String.Empty
+
+        <JsonPropertyName("status")>
+        Public Property Status As String = String.Empty
+
+        <JsonPropertyName("archived_at")>
+        Public Property ArchivedAt As DateTimeOffset?
+
+        <JsonPropertyName("already_archived")>
+        Public Property AlreadyArchived As Boolean
+    End Class
+
+    Public NotInheritable Class DeleteEmptyRoomResult
+        <JsonPropertyName("deleted_room_id")>
+        Public Property DeletedRoomId As String = String.Empty
+
+        <JsonPropertyName("room_code")>
+        Public Property RoomCode As String = String.Empty
+    End Class
+
     ' Adapter payload converting Habil's ConfiguredDrinkDraft into the shared order_items contract.
     Public NotInheritable Class RoomOrderItemPayload
         Public Property MenuItemId As String = String.Empty
@@ -304,6 +383,44 @@ Namespace Models
                 Return Room IsNot Nothing AndAlso Room.IsOpen AndAlso IsCurrentUserHost
             End Get
         End Property
+
+        Public ReadOnly Property CanCancelRoom As Boolean
+            Get
+                Return Room IsNot Nothing AndAlso Room.IsOpen AndAlso IsCurrentUserHost
+            End Get
+        End Property
+
+        Public ReadOnly Property CanArchiveRoom As Boolean
+            Get
+                Return Room IsNot Nothing AndAlso
+                    Room.IsSubmitted AndAlso
+                    Not Room.IsArchived AndAlso
+                    IsCurrentUserHost AndAlso
+                    ParentOrder IsNot Nothing AndAlso
+                    String.Equals(ParentOrder.Status, "Completed", StringComparison.OrdinalIgnoreCase)
+            End Get
+        End Property
+
+        Public ReadOnly Property CanDeleteEmptyRoom As Boolean
+            Get
+                Return Room IsNot Nothing AndAlso
+                    (Room.IsOpen OrElse Room.IsCancelled) AndAlso
+                    IsCurrentUserHost AndAlso
+                    ParentOrder Is Nothing AndAlso
+                    TotalItemCount = 0 AndAlso
+                    (Members Is Nothing OrElse Members.Count <= 1)
+            End Get
+        End Property
+
+        Public Function CanDeleteOrderItem(item As BrewOrderItem, currentUserId As String) As Boolean
+            If Room Is Nothing OrElse Not Room.IsOpen Then Return False
+            If item Is Nothing OrElse String.IsNullOrWhiteSpace(item.Id) Then Return False
+            If String.IsNullOrWhiteSpace(currentUserId) OrElse String.IsNullOrWhiteSpace(item.MemberUserId) Then Return False
+            If ParentOrder IsNot Nothing AndAlso Not String.Equals(ParentOrder.Status, "Waiting", StringComparison.OrdinalIgnoreCase) Then
+                Return False
+            End If
+            Return String.Equals(item.MemberUserId.Trim(), currentUserId.Trim(), StringComparison.OrdinalIgnoreCase)
+        End Function
     End Class
 End Namespace
 

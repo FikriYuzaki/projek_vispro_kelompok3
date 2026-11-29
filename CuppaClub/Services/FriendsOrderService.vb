@@ -149,6 +149,10 @@ Namespace Services
         Function InsertOrderItemAsync(item As BrewOrderItem) As Task(Of BrewOrderItem)
         Function LockRoomAsync(roomId As String, lockedAtUtc As DateTimeOffset) As Task(Of OrderRoom)
         Function SubmitRoomOrderRpcAsync(roomId As String) As Task(Of SubmitRoomOrderResult)
+        Function DeleteOwnRoomOrderItemRpcAsync(orderItemId As String) As Task(Of DeleteRoomOrderItemResult)
+        Function CancelRoomRpcAsync(roomId As String) As Task(Of CancelRoomResult)
+        Function ArchiveRoomRpcAsync(roomId As String) As Task(Of ArchiveRoomResult)
+        Function DeleteEmptyRoomRpcAsync(roomId As String) As Task(Of DeleteEmptyRoomResult)
         Function GetAvailableMenuItemsAsync() As Task(Of List(Of MenuItem))
         Function SubscribeRoomAsync(
             roomId As String,
@@ -397,6 +401,74 @@ Namespace Services
             End If
 
             Throw New FriendsOrderException(FriendsOrderErrorKind.Unknown, "Respons RPC submit_room_order tidak valid.")
+        End Function
+
+        Private Shared Async Function CallSingleResultRpcAsync(Of T)(
+            rpcName As String,
+            parameters As Dictionary(Of String, Object),
+            hasValidRow As Func(Of T, Boolean)
+        ) As Task(Of T)
+            Dim client = Await SupabaseClientProvider.GetClientAsync().ConfigureAwait(False)
+            Dim response = Await client.Rpc(rpcName, parameters).ConfigureAwait(False)
+            Dim content = If(response?.Content, String.Empty).Trim()
+
+            If String.IsNullOrWhiteSpace(content) OrElse content = "[]" OrElse content = "null" Then
+                Throw New FriendsOrderException(FriendsOrderErrorKind.Unknown, $"RPC {rpcName} tidak mengembalikan hasil.")
+            End If
+
+            If content.StartsWith("[", StringComparison.Ordinal) Then
+                Dim rows = JsonSerializer.Deserialize(Of List(Of T))(content, RpcJsonOptions)
+                If rows IsNot Nothing AndAlso rows.Count > 0 AndAlso hasValidRow(rows(0)) Then
+                    Return rows(0)
+                End If
+            Else
+                Dim singleRow = JsonSerializer.Deserialize(Of T)(content, RpcJsonOptions)
+                If singleRow IsNot Nothing AndAlso hasValidRow(singleRow) Then
+                    Return singleRow
+                End If
+            End If
+
+            Throw New FriendsOrderException(FriendsOrderErrorKind.Unknown, $"Respons RPC {rpcName} tidak valid.")
+        End Function
+
+        Public Function DeleteOwnRoomOrderItemRpcAsync(orderItemId As String) As Task(Of DeleteRoomOrderItemResult) Implements IFriendsOrderDataSource.DeleteOwnRoomOrderItemRpcAsync
+            Dim parameters As New Dictionary(Of String, Object) From {
+                {"p_order_item_id", orderItemId}
+            }
+            Return CallSingleResultRpcAsync(Of DeleteRoomOrderItemResult)(
+                "delete_own_room_order_item",
+                parameters,
+                Function(r) r IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(r.DeletedItemId))
+        End Function
+
+        Public Function CancelRoomRpcAsync(roomId As String) As Task(Of CancelRoomResult) Implements IFriendsOrderDataSource.CancelRoomRpcAsync
+            Dim parameters As New Dictionary(Of String, Object) From {
+                {"p_room_id", roomId}
+            }
+            Return CallSingleResultRpcAsync(Of CancelRoomResult)(
+                "cancel_order_room",
+                parameters,
+                Function(r) r IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(r.RoomId))
+        End Function
+
+        Public Function ArchiveRoomRpcAsync(roomId As String) As Task(Of ArchiveRoomResult) Implements IFriendsOrderDataSource.ArchiveRoomRpcAsync
+            Dim parameters As New Dictionary(Of String, Object) From {
+                {"p_room_id", roomId}
+            }
+            Return CallSingleResultRpcAsync(Of ArchiveRoomResult)(
+                "archive_order_room",
+                parameters,
+                Function(r) r IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(r.RoomId))
+        End Function
+
+        Public Function DeleteEmptyRoomRpcAsync(roomId As String) As Task(Of DeleteEmptyRoomResult) Implements IFriendsOrderDataSource.DeleteEmptyRoomRpcAsync
+            Dim parameters As New Dictionary(Of String, Object) From {
+                {"p_room_id", roomId}
+            }
+            Return CallSingleResultRpcAsync(Of DeleteEmptyRoomResult)(
+                "delete_empty_order_room",
+                parameters,
+                Function(r) r IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(r.DeletedRoomId))
         End Function
 
         Public Async Function GetAvailableMenuItemsAsync() As Task(Of List(Of MenuItem)) Implements IFriendsOrderDataSource.GetAvailableMenuItemsAsync
@@ -907,6 +979,184 @@ Namespace Services
             End Try
         End Function
 
+        Public Async Function DeleteOwnOrderItemAsync(roomId As String, item As BrewOrderItem) As Task(Of DeleteRoomOrderItemResult)
+            EnsureConfigured()
+            Dim user = RequireAuthenticatedUser()
+
+            Dim cleanRoomId = If(roomId, String.Empty).Trim()
+            If String.IsNullOrWhiteSpace(cleanRoomId) Then
+                Throw New FriendsOrderException(FriendsOrderErrorKind.InvalidInput, "ID room tidak valid.")
+            End If
+            If item Is Nothing OrElse String.IsNullOrWhiteSpace(item.Id) Then
+                Throw New FriendsOrderException(FriendsOrderErrorKind.InvalidInput, "Item pesanan tidak valid.")
+            End If
+
+            Try
+                Dim room = Await _dataSource.GetRoomByIdAsync(cleanRoomId).ConfigureAwait(False)
+                If room Is Nothing Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.Unauthorized,
+                        "Room tidak ditemukan atau Anda tidak memiliki akses ke room ini.")
+                End If
+
+                EnsureRoomOpenForMutations(room)
+
+                If Not String.Equals(item.MemberUserId, user.Id, StringComparison.OrdinalIgnoreCase) Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.Unauthorized,
+                        "Anda hanya dapat menghapus item pesanan milik Anda sendiri.")
+                End If
+
+                Dim parentOrder = Await _dataSource.GetParentOrderByRoomAsync(cleanRoomId).ConfigureAwait(False)
+                If parentOrder IsNot Nothing AndAlso Not String.Equals(parentOrder.Status, "Waiting", StringComparison.OrdinalIgnoreCase) Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.RoomSubmitted,
+                        $"Order induk grup sudah berstatus '{parentOrder.Status}' sehingga item tidak dapat dihapus.")
+                End If
+
+                Return Await _dataSource.DeleteOwnRoomOrderItemRpcAsync(item.Id.Trim()).ConfigureAwait(False)
+            Catch ex As FriendsOrderException
+                Throw
+            Catch ex As Exception
+                Throw MapException(ex, "Gagal menghapus item pesanan.")
+            End Try
+        End Function
+
+        Public Async Function CancelRoomAsync(roomId As String) As Task(Of CancelRoomResult)
+            EnsureConfigured()
+            Dim user = RequireAuthenticatedUser()
+
+            Dim cleanRoomId = If(roomId, String.Empty).Trim()
+            If String.IsNullOrWhiteSpace(cleanRoomId) Then
+                Throw New FriendsOrderException(FriendsOrderErrorKind.InvalidInput, "ID room tidak valid.")
+            End If
+
+            Try
+                Dim room = Await _dataSource.GetRoomByIdAsync(cleanRoomId).ConfigureAwait(False)
+                If room Is Nothing Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.Unauthorized,
+                        "Room tidak ditemukan atau Anda tidak memiliki akses ke room ini.")
+                End If
+
+                If Not room.IsHost(user.Id) Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.Unauthorized,
+                        "Hanya pemilik room yang dapat membatalkan room ini.")
+                End If
+
+                EnsureRoomOpenForMutations(room)
+
+                Return Await _dataSource.CancelRoomRpcAsync(cleanRoomId).ConfigureAwait(False)
+            Catch ex As FriendsOrderException
+                Throw
+            Catch ex As Exception
+                Throw MapException(ex, "Gagal membatalkan room.")
+            End Try
+        End Function
+
+        Public Async Function ArchiveRoomAsync(roomId As String) As Task(Of ArchiveRoomResult)
+            EnsureConfigured()
+            Dim user = RequireAuthenticatedUser()
+
+            Dim cleanRoomId = If(roomId, String.Empty).Trim()
+            If String.IsNullOrWhiteSpace(cleanRoomId) Then
+                Throw New FriendsOrderException(FriendsOrderErrorKind.InvalidInput, "ID room tidak valid.")
+            End If
+
+            Try
+                Dim room = Await _dataSource.GetRoomByIdAsync(cleanRoomId).ConfigureAwait(False)
+                If room Is Nothing Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.Unauthorized,
+                        "Room tidak ditemukan atau Anda tidak memiliki akses ke room ini.")
+                End If
+
+                If Not room.IsHost(user.Id) Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.Unauthorized,
+                        "Hanya pemilik room yang dapat mengarsipkan room ini.")
+                End If
+
+                If Not room.IsSubmitted Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.InvalidInput,
+                        "Room hanya dapat diarsipkan setelah pesanan dikirim dan selesai diproses.")
+                End If
+
+                Dim parentOrder = Await _dataSource.GetParentOrderByRoomAsync(cleanRoomId).ConfigureAwait(False)
+                If parentOrder Is Nothing OrElse Not String.Equals(parentOrder.Status, "Completed", StringComparison.OrdinalIgnoreCase) Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.InvalidInput,
+                        "Room hanya dapat diarsipkan setelah pesanan akhir berstatus 'Completed'.")
+                End If
+
+                Return Await _dataSource.ArchiveRoomRpcAsync(cleanRoomId).ConfigureAwait(False)
+            Catch ex As FriendsOrderException
+                Throw
+            Catch ex As Exception
+                Throw MapException(ex, "Gagal mengarsipkan room.")
+            End Try
+        End Function
+
+        Public Async Function DeleteEmptyRoomAsync(roomId As String) As Task(Of DeleteEmptyRoomResult)
+            EnsureConfigured()
+            Dim user = RequireAuthenticatedUser()
+
+            Dim cleanRoomId = If(roomId, String.Empty).Trim()
+            If String.IsNullOrWhiteSpace(cleanRoomId) Then
+                Throw New FriendsOrderException(FriendsOrderErrorKind.InvalidInput, "ID room tidak valid.")
+            End If
+
+            Try
+                Dim room = Await _dataSource.GetRoomByIdAsync(cleanRoomId).ConfigureAwait(False)
+                If room Is Nothing Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.Unauthorized,
+                        "Room tidak ditemukan atau Anda tidak memiliki akses ke room ini.")
+                End If
+
+                If Not room.IsHost(user.Id) Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.Unauthorized,
+                        "Hanya pemilik room yang dapat menghapus room kosong.")
+                End If
+
+                If Not room.IsOpen AndAlso Not room.IsCancelled Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.InvalidInput,
+                        "Room yang sudah dikunci atau dikirim tidak dapat dihapus permanen.")
+                End If
+
+                Dim parentOrder = Await _dataSource.GetParentOrderByRoomAsync(cleanRoomId).ConfigureAwait(False)
+                If parentOrder IsNot Nothing Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.InvalidInput,
+                        "Room yang sudah memiliki data pesanan tidak boleh dihapus permanen. Gunakan Batalkan Room atau Arsipkan Room.")
+                End If
+
+                Dim members = Await _dataSource.GetRoomMembersAsync(cleanRoomId).ConfigureAwait(False)
+                If members.Any(Function(m) Not String.Equals(m.UserId, room.HostUserId, StringComparison.OrdinalIgnoreCase)) Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.InvalidInput,
+                        "Room sudah memiliki anggota lain yang bergabung sehingga tidak dapat dihapus permanen.")
+                End If
+
+                Return Await _dataSource.DeleteEmptyRoomRpcAsync(cleanRoomId).ConfigureAwait(False)
+            Catch ex As FriendsOrderException
+                Throw
+            Catch ex As Exception
+                Throw MapException(ex, "Gagal menghapus room kosong.")
+            End Try
+        End Function
+
+        Public Shared Function FilterRoomsForDisplay(rooms As IEnumerable(Of OrderRoom), includeArchived As Boolean) As List(Of OrderRoom)
+            If rooms Is Nothing Then Return New List(Of OrderRoom)()
+            Return rooms.
+                Where(Function(r) r IsNot Nothing AndAlso (includeArchived OrElse Not r.IsArchived)).
+                ToList()
+        End Function
+
         Public Async Function GetAvailableMenuItemsAsync() As Task(Of List(Of MenuItem))
             EnsureConfigured()
             Try
@@ -1127,6 +1377,49 @@ Namespace Services
                 content = If(DirectCast(ex, PostgrestException).Content, String.Empty)
             End If
             Dim combined = (raw & " " & content).Trim()
+
+            If ContainsAny(combined, "delete_own_room_order_item", "cancel_order_room", "archive_order_room", "delete_empty_order_room") AndAlso
+               ContainsAny(combined, "not found", "does not exist", "PGRST202", "42883", "schema cache", "could not find the function") Then
+                Return New FriendsOrderException(
+                    FriendsOrderErrorKind.RpcNotDeployed,
+                    "RPC terbaru Friends Order / Room Management belum tersedia di server. Migrasi 20261130010000 belum diterapkan.",
+                    ex)
+            End If
+
+            If ContainsAny(combined, "forbidden_not_item_owner") Then
+                Return New FriendsOrderException(
+                    FriendsOrderErrorKind.Unauthorized,
+                    "Anda tidak berhak menghapus item pesanan milik anggota lain.",
+                    ex)
+            End If
+
+            If ContainsAny(combined, "forbidden_host_only") Then
+                Return New FriendsOrderException(
+                    FriendsOrderErrorKind.Unauthorized,
+                    "Tindakan pengelolaan room ini hanya boleh dilakukan oleh pemilik room.",
+                    ex)
+            End If
+
+            If ContainsAny(combined, "room_not_open") Then
+                Return New FriendsOrderException(
+                    FriendsOrderErrorKind.RoomLocked,
+                    "Room sudah tidak berstatus Open sehingga item atau status tidak dapat diubah lagi.",
+                    ex)
+            End If
+
+            If ContainsAny(combined, "room_order_not_completed") Then
+                Return New FriendsOrderException(
+                    FriendsOrderErrorKind.InvalidInput,
+                    "Room baru dapat diarsipkan setelah pesanan akhir berstatus 'Completed'.",
+                    ex)
+            End If
+
+            If ContainsAny(combined, "room_has_related_orders", "room_has_other_members", "room_cannot_be_deleted_status") Then
+                Return New FriendsOrderException(
+                    FriendsOrderErrorKind.InvalidInput,
+                    "Room tidak kosong (sudah memiliki pesanan, anggota lain, atau status lanjut) sehingga tidak boleh dihapus permanen.",
+                    ex)
+            End If
 
             If ContainsAny(combined, "submit_room_order") AndAlso
                ContainsAny(combined, "not found", "does not exist", "PGRST202", "42883", "schema cache", "could not find the function") Then

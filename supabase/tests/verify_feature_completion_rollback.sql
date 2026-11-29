@@ -52,6 +52,13 @@ select verify_tmp.assert_true(
 );
 
 select verify_tmp.assert_true(
+    'redeem_reward EXECUTE denied to PUBLIC, anon, and authenticated by default',
+    not has_function_privilege('public', 'public.redeem_reward(uuid, uuid)', 'EXECUTE')
+    and not has_function_privilege('anon', 'public.redeem_reward(uuid, uuid)', 'EXECUTE')
+    and not has_function_privilege('authenticated', 'public.redeem_reward(uuid, uuid)', 'EXECUTE')
+);
+
+select verify_tmp.assert_true(
     'All reward_transactions FKs use ON DELETE RESTRICT (confdeltype = r)',
     not exists (
         select 1
@@ -272,6 +279,27 @@ begin
     v_err := verify_tmp.try_sql(format('update public.reward_transactions set points_delta = 999 where id = %L::uuid', v_earn_tx_id));
     perform verify_tmp.assert_true('Immutability trigger blocks UPDATE on reward_transactions', position('append-only' in v_err) > 0);
 
+    -- Verify runtime EXECUTE denial for anon and authenticated BEFORE any temporary grant
+    reset role;
+    perform verify_tmp.act_as(null, 'anon');
+    v_err := verify_tmp.try_sql(format('select * from public.redeem_reward(%L::uuid, %L::uuid)', v_reward_id, gen_random_uuid()));
+    perform verify_tmp.assert_true(
+        'anon blocked from executing redeem_reward: ' || v_err,
+        position('permission denied' in lower(v_err)) > 0
+    );
+
+    reset role;
+    perform verify_tmp.act_as(v_host, 'authenticated');
+    v_err := verify_tmp.try_sql(format('select * from public.redeem_reward(%L::uuid, %L::uuid)', v_reward_id, gen_random_uuid()));
+    perform verify_tmp.assert_true(
+        'authenticated blocked from executing redeem_reward: ' || v_err,
+        position('permission denied' in lower(v_err)) > 0
+    );
+
+    -- Temporarily grant EXECUTE inside this ROLLBACK transaction ONLY to exercise redeem_reward business logic
+    reset role;
+    grant execute on function public.redeem_reward(uuid, uuid) to authenticated;
+
     -- Redeem 4 pts -> 1 pt left; verify FK RESTRICT blocks deleting used reward but unused reward deletes cleanly
     perform verify_tmp.act_as(v_host, 'authenticated');
     perform public.redeem_reward(v_reward_id, gen_random_uuid());
@@ -310,6 +338,21 @@ begin
     perform verify_tmp.act_as(v_member, 'authenticated');
     v_err := verify_tmp.try_sql(format('select * from public.redeem_reward(%L::uuid, %L::uuid)', v_reward_id, gen_random_uuid()));
     perform verify_tmp.assert_true('Redeem blocked on out_of_stock: ' || v_err, position('out_of_stock' in v_err) > 0);
+
+    -- Immediately revoke temporary EXECUTE grant and re-verify denial even before ROLLBACK
+    reset role;
+    revoke execute on function public.redeem_reward(uuid, uuid) from authenticated;
+    perform verify_tmp.assert_true(
+        'redeem_reward EXECUTE revoked from authenticated before rollback',
+        not has_function_privilege('authenticated', 'public.redeem_reward(uuid, uuid)', 'EXECUTE')
+    );
+    perform verify_tmp.act_as(v_host, 'authenticated');
+    v_err := verify_tmp.try_sql(format('select * from public.redeem_reward(%L::uuid, %L::uuid)', v_reward_id, gen_random_uuid()));
+    perform verify_tmp.assert_true(
+        'authenticated blocked from executing redeem_reward after revoke: ' || v_err,
+        position('permission denied' in lower(v_err)) > 0
+    );
+    reset role;
 end $$;
 
 rollback;
