@@ -185,6 +185,8 @@ Namespace Services
             If combined.IndexOf("create_private_order", StringComparison.OrdinalIgnoreCase) >= 0 AndAlso
                (combined.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
                 combined.IndexOf("does not exist", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                combined.IndexOf("schema cache", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                combined.IndexOf("could not find the function", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
                 combined.IndexOf("PGRST202", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
                 combined.IndexOf("42883", StringComparison.OrdinalIgnoreCase) >= 0) Then
                 Return New FriendsOrderException(

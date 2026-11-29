@@ -180,16 +180,16 @@ Target `ValidatePackagedSupabaseConfig` di [CuppaClub.vbproj](CuppaClub/CuppaClu
 ## 11. Pengujian
 
 ```powershell
-# Jalankan seluruh unit test & simulator in-memory (78 tests)
+# Jalankan seluruh unit test & simulator in-memory (83 tests)
 dotnet test CuppaClub.Tests/CuppaClub.Tests.csproj
 ```
 
 Ringkasan hasil pengujian terverifikasi pada kode saat ini:
-- **Unit & Simulator In-Memory (`CuppaClub.Tests`):** `78/78 PASS` (transisi status Brew Tracker, format opsi tanpa JSON mentah, *Private Checkout* `PrivateOrderService`, hapus item milik sendiri & hitung ulang subtotal/total, manajemen room cancel/archive/delete kosong, validasi lock/submit room, filter antrean Staff vs `open`/`locked`/`submitted`/`solo`, kalkulasi rasio Rp5.000, guard saldo negatif/kurang/stok, simulasi idempotensi & koncurrency, isolasi draft per user, filter ekstensi foto GDI+, mapping error RPC).
+- **Unit & Simulator In-Memory (`CuppaClub.Tests`):** `83/83 PASS` (transisi status Brew Tracker, format opsi tanpa JSON mentah, *Private Checkout* `PrivateOrderService`, hapus item milik sendiri & hitung ulang subtotal/total, manajemen room cancel/archive/delete kosong, validasi lock/submit room, filter antrean Staff vs `open`/`locked`/`submitted`/`solo`, kalkulasi rasio Rp5.000, guard saldo negatif/kurang/stok, simulasi idempotensi & koncurrency, isolasi draft per user, filter ekstensi foto GDI+, mapping error RPC).
 - **Integrasi PostgreSQL 18.6 Lokal Disposable:**
   - Replay `schema.sql` + seluruh 11 migrasi secara kronologis sebanyak 2x (`idempotency`): `PASS`
   - [verify_feature_completion_rollback.sql](supabase/tests/verify_feature_completion_rollback.sql): `37/37` assertion `PASS`
-  - [verify_private_checkout_and_room_management_rollback.sql](supabase/tests/verify_private_checkout_and_room_management_rollback.sql): `28/28` assertion `PASS`
+  - [verify_private_checkout_and_room_management_rollback.sql](supabase/tests/verify_private_checkout_and_room_management_rollback.sql): `32/32` assertion `PASS` + uji paralel 2 koneksi `delete_own_room_order_item` vs `cancel_order_room` (`0` deadlock)
 - **Manual E2E Fase 1 Production:** `14 PASS`, `2 PARTIAL`, `0 FAIL` tercatat di [E2E_VERIFICATION_CHECKLIST.md](docs/team/E2E_VERIFICATION_CHECKLIST.md); retest `UX-01` s.d. `UX-03` berstatus `FIXED & VERIFIED`.
 
 ---
@@ -219,7 +219,7 @@ Anggota Tim Kelompok 3 Pemrograman Visual (berdasarkan pembagian modul pada [Fea
 | Komponen | Status | Keterangan |
 |---|---|---|
 | Aplikasi Desktop & Build Debug/Release/Publish | **Siap** | `0 Warning`, `0 Error`, paket Windows x64 tervalidasi |
-| Unit Test & Integrasi PostgreSQL 18 Lokal | **Lulus** | `78/78` unit test, `37/37` + `28/28` assertion SQL lokal PASS, serta idempotensi 11 migrasi 2x PASS |
+| Unit Test & Integrasi PostgreSQL 18 Lokal | **Lulus** | `83/83` unit test, `37/37` + `32/32` assertion SQL lokal PASS, uji paralel anti-deadlock PASS, serta idempotensi 11 migrasi 2x PASS |
 | Foto 8 Menu | **Aset Siap (Upload Terblokir)** | 8 foto asli JPG `960x600` berlisensi terbuka tersedia di [assets/menu-photos/](assets/menu-photos/) + [MENU_PHOTO_CREDITS.md](docs/assets/MENU_PHOTO_CREDITS.md); menunggu upload ke bucket `menu-photos` Production |
 | Migrasi Production (`20261129161913`, `20261129180000`, `20261129181000`) | **Aktif di Production** | Katalog awal `100/250/350`, hardening order/room/payment RPC, dan skema earn/redeem/reversal sudah diterapkan di Production |
 | 2 Migrasi Lokal Pending (`20261130010000`, `20261130020000`) | **Teruji Lokal (Belum di Production)** | Dua migrasi lokal (dari 11 total) yang menunggu persetujuan & penerapan ke Production: private checkout/hapus item/manajemen room (`20261130010000`) serta pencabutan `EXECUTE` `redeem_reward` dari klien (`20261130020000`) |

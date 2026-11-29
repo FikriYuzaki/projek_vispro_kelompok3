@@ -312,6 +312,39 @@ public class FriendsOrderServiceTests
     }
 
     [Fact]
+    public async Task DeleteOwnOrderItem_LastItemRecalculatesGroupTotalToZero_AndBlocksLockRoom()
+    {
+        var host = CreateUser("host-1", "Nisa");
+        var currentUser = host;
+
+        var dataSource = new FakeFriendsOrderDataSource(() => currentUser);
+        var service = new FriendsOrderService(dataSource, () => currentUser);
+
+        var room = await service.CreateRoomAsync("Hapus Item Terakhir");
+        var onlyItem = await service.AddDraftToRoomAsync(room.Id, new ConfiguredDrinkDraft
+        {
+            OwnerUserId = host.Id,
+            MenuItemId = "menu-1",
+            ItemNameSnapshot = "Caramel Oat Latte",
+            UnitBasePrice = 42000m,
+            Quantity = 1
+        });
+
+        var deleted = await service.DeleteOwnOrderItemAsync(room.Id, onlyItem);
+        Assert.Equal(onlyItem.Id, deleted.DeletedItemId);
+        Assert.Equal(0, deleted.RemainingItemCount);
+        Assert.Equal(0m, deleted.OrderSubtotal);
+        Assert.Equal(0m, deleted.OrderTotalAmount);
+
+        var overviewAfter = await service.GetRoomOverviewAsync(room.Id);
+        Assert.Equal(0m, overviewAfter.GroupTotal);
+        Assert.Equal(0, overviewAfter.TotalItemCount);
+
+        var lockEx = await Assert.ThrowsAsync<FriendsOrderException>(() => service.LockRoomAsync(room.Id));
+        Assert.Equal(FriendsOrderErrorKind.InvalidInput, lockEx.ErrorKind);
+    }
+
+    [Fact]
     public async Task RoomManagement_CancelArchiveAndDeleteEmpty_EnforcesRulesAndPreservesHistory()
     {
         var host = CreateUser("host-1", "Nisa");
@@ -388,6 +421,10 @@ public class FriendsOrderServiceTests
         Assert.NotNull(archivedRes.ArchivedAt);
         Assert.False(archivedRes.AlreadyArchived);
         Assert.Equal(1, dataSource.TotalOrderCountForRoom(archivableRoom.Id));
+
+        var repeatArchivedRes = await service.ArchiveRoomAsync(archivableRoom.Id);
+        Assert.True(repeatArchivedRes.AlreadyArchived);
+        Assert.Equal(archivedRes.ArchivedAt, repeatArchivedRes.ArchivedAt);
 
         var allMyRooms = await service.GetMyRoomsAsync();
         var activeOnly = FriendsOrderService.FilterRoomsForDisplay(allMyRooms, includeArchived: false);

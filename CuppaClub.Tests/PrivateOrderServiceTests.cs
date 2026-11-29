@@ -69,6 +69,26 @@ public class PrivateOrderServiceTests
     }
 
     [Fact]
+    public async Task CreatePrivateOrder_RejectsMoreThanMaxItemsPerCheckout()
+    {
+        var service = new PrivateOrderService(new FakePrivateOrderDataSource(), () => CreateUser("user-a"));
+        var drafts = Enumerable.Range(0, PrivateOrderService.MaxItemsPerCheckout + 1)
+            .Select(i => new ConfiguredDrinkDraft
+            {
+                OwnerUserId = "user-a",
+                MenuItemId = $"menu-{i}",
+                ItemNameSnapshot = "Latte",
+                UnitBasePrice = 30000m,
+                Quantity = 1
+            })
+            .ToArray();
+
+        var ex = await Assert.ThrowsAsync<FriendsOrderException>(() =>
+            service.CreatePrivateOrderAsync(drafts));
+        Assert.Equal(FriendsOrderErrorKind.InvalidInput, ex.ErrorKind);
+    }
+
+    [Fact]
     public async Task CreatePrivateOrder_SendsCanonicalDraftPayloadAndIntegratesWithBrewTrackerQueue()
     {
         var fakeDataSource = new FakePrivateOrderDataSource();
@@ -133,12 +153,20 @@ public class PrivateOrderServiceTests
 
     [Theory]
     [InlineData("PGRST202 Could not find the function public.create_private_order", FriendsOrderErrorKind.RpcNotDeployed)]
+    [InlineData("Could not find the function public.create_private_order in the schema cache", FriendsOrderErrorKind.RpcNotDeployed)]
     [InlineData("empty_private_order", FriendsOrderErrorKind.InvalidInput)]
+    [InlineData("too_many_order_items", FriendsOrderErrorKind.InvalidInput)]
     [InlineData("invalid_payment_method", FriendsOrderErrorKind.InvalidInput)]
+    [InlineData("invalid_menu_item_id", FriendsOrderErrorKind.InvalidInput)]
     public void MapException_DistinguishesPrivateCheckoutErrors(string serverError, FriendsOrderErrorKind expectedKind)
     {
         var mapped = PrivateOrderService.MapException(new InvalidOperationException(serverError));
         Assert.Equal(expectedKind, mapped.ErrorKind);
+        if (expectedKind == FriendsOrderErrorKind.RpcNotDeployed)
+        {
+            Assert.Contains("create_private_order", mapped.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("join_room_by_code", mapped.Message, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     private sealed class FakePrivateOrderDataSource : IPrivateOrderDataSource

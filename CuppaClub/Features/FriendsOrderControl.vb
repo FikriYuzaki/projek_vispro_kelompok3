@@ -1107,6 +1107,7 @@ Namespace Features
                             If canDeleteItem Then
                                 Dim deleteBtn As New Button With {
                                     .Text = "Hapus",
+                                    .Tag = "delete_item",
                                     .Size = New Size(66, 24),
                                     .Location = New Point(itemRow.Width - 66 - 8, 5),
                                     .Enabled = Not _isMutating
@@ -1259,6 +1260,7 @@ Namespace Features
             _isMutating = True
             UpdateToolbarEnabledState()
             UpdateAddItemsEnabledState()
+            UpdateRoomActionButtonsState()
 
             Try
                 Await _service.LockRoomAsync(room.Id)
@@ -1280,6 +1282,7 @@ Namespace Features
                     _isMutating = False
                     UpdateToolbarEnabledState()
                     UpdateAddItemsEnabledState()
+                    UpdateRoomActionButtonsState()
                 End If
             End Try
         End Sub
@@ -1343,6 +1346,7 @@ Namespace Features
                 _selectedRoomId = String.Empty
                 _currentOverview = Nothing
                 DisposeRealtimeSubscription()
+                SetRealtimeStatus(FriendsRoomRealtimeState.Disconnected, "Belum ada room aktif.")
                 RenderEmptyOverview()
             ElseIf Not visibleRooms.Any(Function(r) String.Equals(r.Id, _selectedRoomId, StringComparison.OrdinalIgnoreCase)) Then
                 SelectRoom(visibleRooms(0).Id)
@@ -1351,14 +1355,30 @@ Namespace Features
 
         Private Sub UpdateRoomActionButtonsState()
             If _currentOverview Is Nothing Then
+                _lockRoomBtn.Enabled = False
+                _submitRoomBtn.Enabled = False
+                _trackOrderBtn.Enabled = False
                 _cancelRoomBtn.Enabled = False
                 _archiveRoomBtn.Enabled = False
                 _deleteRoomBtn.Enabled = False
-                Return
+            Else
+                _lockRoomBtn.Enabled = _lockRoomBtn.Visible AndAlso _currentOverview.CanLockRoom AndAlso Not _isMutating
+                _submitRoomBtn.Enabled = _submitRoomBtn.Visible AndAlso _currentOverview.ParentOrder IsNot Nothing AndAlso Not _isMutating
+                _trackOrderBtn.Enabled = _trackOrderBtn.Visible AndAlso _currentOverview.ParentOrder IsNot Nothing AndAlso Not _isMutating
+                _cancelRoomBtn.Enabled = _cancelRoomBtn.Visible AndAlso _currentOverview.CanCancelRoom AndAlso Not _isMutating
+                _archiveRoomBtn.Enabled = _archiveRoomBtn.Visible AndAlso _currentOverview.CanArchiveRoom AndAlso Not _isMutating
+                _deleteRoomBtn.Enabled = _deleteRoomBtn.Visible AndAlso _currentOverview.CanDeleteEmptyRoom AndAlso Not _isMutating
             End If
-            _cancelRoomBtn.Enabled = _cancelRoomBtn.Visible AndAlso _currentOverview.CanCancelRoom AndAlso Not _isMutating
-            _archiveRoomBtn.Enabled = _archiveRoomBtn.Visible AndAlso _currentOverview.CanArchiveRoom AndAlso Not _isMutating
-            _deleteRoomBtn.Enabled = _deleteRoomBtn.Visible AndAlso _currentOverview.CanDeleteEmptyRoom AndAlso Not _isMutating
+
+            For Each memberCard As Control In _membersItemsPanel.Controls
+                For Each child As Control In memberCard.Controls
+                    For Each rowCtrl As Control In child.Controls
+                        If TypeOf rowCtrl Is Button AndAlso Equals(rowCtrl.Tag, "delete_item") Then
+                            rowCtrl.Enabled = Not _isMutating
+                        End If
+                    Next
+                Next
+            Next
         End Sub
 
         Private Async Sub OnDeleteOrderItemClick(item As BrewOrderItem)
@@ -1480,16 +1500,17 @@ Namespace Features
                 ShowBanner($"Room '{room.Title}' telah diarsipkan. Centang 'Tampilkan arsip' bila ingin melihatnya kembali.", BannerTone.Info)
                 _myRooms = Await _service.GetMyRoomsAsync()
                 If IsDisposed Then Return
-                RenderMyRoomsList()
 
                 Dim visibleRooms = FriendsOrderService.FilterRoomsForDisplay(_myRooms, _showArchivedCheckBox.Checked)
+                _selectedRoomId = If(visibleRooms.Count > 0, visibleRooms(0).Id, String.Empty)
+                RenderMyRoomsList()
+
                 If visibleRooms.Count = 0 Then
-                    _selectedRoomId = String.Empty
                     _currentOverview = Nothing
                     DisposeRealtimeSubscription()
+                    SetRealtimeStatus(FriendsRoomRealtimeState.Disconnected, "Belum ada room aktif.")
                     RenderEmptyOverview()
                 Else
-                    _selectedRoomId = visibleRooms(0).Id
                     Await LoadSelectedRoomOverviewAsync(_selectedRoomId)
                 End If
             Catch ex As FriendsOrderException
@@ -1535,16 +1556,17 @@ Namespace Features
                 ShowBanner($"Room kosong '{room.Title}' berhasil dihapus permanen.", BannerTone.Info)
                 _myRooms = Await _service.GetMyRoomsAsync()
                 If IsDisposed Then Return
-                RenderMyRoomsList()
 
                 Dim visibleRooms = FriendsOrderService.FilterRoomsForDisplay(_myRooms, _showArchivedCheckBox.Checked)
+                _selectedRoomId = If(visibleRooms.Count > 0, visibleRooms(0).Id, String.Empty)
+                RenderMyRoomsList()
+
                 If visibleRooms.Count = 0 Then
-                    _selectedRoomId = String.Empty
                     _currentOverview = Nothing
                     DisposeRealtimeSubscription()
+                    SetRealtimeStatus(FriendsRoomRealtimeState.Disconnected, "Belum ada room aktif.")
                     RenderEmptyOverview()
                 Else
-                    _selectedRoomId = visibleRooms(0).Id
                     Await LoadSelectedRoomOverviewAsync(_selectedRoomId)
                 End If
             Catch ex As FriendsOrderException
@@ -1721,6 +1743,22 @@ Namespace Features
             Try
                 _myRooms = Await _service.GetMyRoomsAsync()
                 If IsDisposed Then Return
+
+                Dim visibleRooms = FriendsOrderService.FilterRoomsForDisplay(_myRooms, _showArchivedCheckBox.Checked)
+                If visibleRooms.Count = 0 Then
+                    _selectedRoomId = String.Empty
+                    _currentOverview = Nothing
+                    DisposeRealtimeSubscription()
+                    SetRealtimeStatus(FriendsRoomRealtimeState.Disconnected, "Belum ada room aktif.")
+                    RenderMyRoomsList()
+                    RenderEmptyOverview()
+                    Return
+                End If
+
+                If Not visibleRooms.Any(Function(r) String.Equals(r.Id, _selectedRoomId, StringComparison.OrdinalIgnoreCase)) Then
+                    _selectedRoomId = visibleRooms(0).Id
+                End If
+
                 RenderMyRoomsList()
                 Await LoadSelectedRoomOverviewAsync(_selectedRoomId)
             Catch

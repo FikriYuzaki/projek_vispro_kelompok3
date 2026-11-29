@@ -2664,7 +2664,7 @@ Namespace Features
                     Return
                 End If
 
-                _removeBtn.Enabled = True
+                _removeBtn.Enabled = Not _isSubmittingPrivateOrder
                 _summaryPreviewBox.Text = FormatDraftSummary(_drafts(idx))
                 _summaryPreviewBox.SelectionStart = 0
                 _summaryPreviewBox.SelectionLength = 0
@@ -2737,6 +2737,7 @@ Namespace Features
             End Function
 
             Private Sub OnRemoveSelectedClick(sender As Object, e As EventArgs)
+                If _isSubmittingPrivateOrder Then Return
                 Dim idx = _draftListBox.SelectedIndex
                 If idx >= 0 AndAlso DrinkDraftHandoff.RemovePendingAt(idx) Then
                     ReloadDrafts()
@@ -2744,14 +2745,24 @@ Namespace Features
             End Sub
 
             Private Sub OnClearAllClick(sender As Object, e As EventArgs)
+                If _isSubmittingPrivateOrder Then Return
                 DrinkDraftHandoff.ClearPending()
                 ReloadDrafts()
             End Sub
 
             Private Sub OnGoFriendsOrderClick(sender As Object, e As EventArgs)
+                If _isSubmittingPrivateOrder Then Return
                 DialogResult = DialogResult.OK
                 Close()
                 FeatureRegistry.RequestNavigation(FeatureRegistry.FriendsOrderId)
+            End Sub
+
+            Protected Overrides Sub OnFormClosing(e As FormClosingEventArgs)
+                If _isSubmittingPrivateOrder Then
+                    e.Cancel = True
+                    Return
+                End If
+                MyBase.OnFormClosing(e)
             End Sub
 
             Private Async Sub OnPrivateCheckoutClick(sender As Object, e As EventArgs)
@@ -2778,12 +2789,14 @@ Namespace Features
                 _goFriendsOrderBtn.Enabled = False
                 _clearAllBtn.Enabled = False
                 _removeBtn.Enabled = False
+                _closeBtn.Enabled = False
+                _draftListBox.Enabled = False
 
                 Try
                     Dim result = Await _privateOrderService.CreatePrivateOrderAsync(_drafts, "cashier_sim")
+                    DrinkDraftHandoff.ClearPending()
                     If IsDisposed Then Return
 
-                    DrinkDraftHandoff.ClearPending()
                     MessageBox.Show(
                         Me,
                         $"Pesanan pribadi berhasil dibuat dan masuk ke antrean Live Brew Tracker." & Environment.NewLine & Environment.NewLine &
@@ -2793,6 +2806,7 @@ Namespace Features
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information)
 
+                    _isSubmittingPrivateOrder = False
                     DialogResult = DialogResult.OK
                     Close()
                     FeatureRegistry.RequestNavigation(FeatureRegistry.BrewTrackerId)
@@ -2807,6 +2821,8 @@ Namespace Features
                     If Not IsDisposed Then
                         _isSubmittingPrivateOrder = False
                         _privateCheckoutBtn.Text = "Pesan Sendiri"
+                        _closeBtn.Enabled = True
+                        _draftListBox.Enabled = True
                         ReloadDrafts()
                     End If
                 End Try

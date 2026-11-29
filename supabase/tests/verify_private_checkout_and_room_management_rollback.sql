@@ -66,22 +66,31 @@ declare
     v_member uuid := '22222222-2222-2222-2222-222222222202';
     v_staff uuid := '22222222-2222-2222-2222-222222222203';
     v_menu_id uuid;
+    v_unavail_menu_id uuid;
     v_option_id uuid;
     v_option_extra numeric(12,2) := 0;
     v_base_price numeric(12,2);
     v_solo_res record;
+    v_solo_item_id uuid;
     v_room_open_id uuid;
+    v_room_delall_id uuid;
     v_room_empty_id uuid;
     v_room_cancel_id uuid;
     v_grp_order_id uuid;
+    v_delall_order_id uuid;
     v_host_item_id uuid;
     v_member_item_id uuid;
+    v_delall_item_id uuid;
     v_del_res record;
     v_cancel_res record;
     v_arch_res record;
     v_empty_res record;
     v_err text;
     v_cnt bigint;
+    v_orders_before bigint;
+    v_orders_after bigint;
+    v_items_before bigint;
+    v_items_after bigint;
 begin
     insert into auth.users (id, email)
     values
@@ -101,6 +110,10 @@ begin
     values ('Verify Solo Espresso', 'Coffee', 25000, true, true)
     returning id, base_price into v_menu_id, v_base_price;
 
+    insert into public.menu_items (name, category, base_price, is_available, supports_customization)
+    values ('Verify Unavailable Espresso', 'Coffee', 25000, false, false)
+    returning id into v_unavail_menu_id;
+
     insert into public.menu_options (menu_item_id, option_group, option_name, extra_price, is_available)
     values (v_menu_id, 'milk', 'Oat Milk', 5000, true)
     returning id, extra_price into v_option_id, v_option_extra;
@@ -115,6 +128,25 @@ begin
         'select * from public.create_private_order(jsonb_build_array(jsonb_build_object(''menu_item_id'', %L, ''quantity'', 1)), ''crypto_fake'')',
         v_menu_id));
     perform verify_pc_tmp.assert_true('Invalid payment method rejected', v_err like '%invalid_payment_method%');
+
+    v_err := verify_pc_tmp.try_sql(format(
+        'select * from public.create_private_order(jsonb_build_array(jsonb_build_object(''menu_item_id'', %L, ''quantity'', ''999999999999'')), ''cashier_sim'')',
+        v_menu_id));
+    perform verify_pc_tmp.assert_true('Oversized quantity string raises Invalid item quantity instead of numeric overflow', v_err like '%Invalid item quantity%');
+
+    select count(*) into v_orders_before from public.orders where customer_id = v_host and room_id is null;
+    select count(*) into v_items_before from public.order_items i join public.orders o on o.id = i.order_id where o.customer_id = v_host and o.room_id is null;
+
+    v_err := verify_pc_tmp.try_sql(format(
+        'select * from public.create_private_order(jsonb_build_array(jsonb_build_object(''menu_item_id'', %L, ''quantity'', 1), jsonb_build_object(''menu_item_id'', %L, ''quantity'', 1)), ''cashier_sim'')',
+        v_menu_id, v_unavail_menu_id));
+
+    select count(*) into v_orders_after from public.orders where customer_id = v_host and room_id is null;
+    select count(*) into v_items_after from public.order_items i join public.orders o on o.id = i.order_id where o.customer_id = v_host and o.room_id is null;
+    perform verify_pc_tmp.assert_true(
+        'Multi-item private checkout rolls back atomically on unavailable item with zero orphan rows',
+        v_err like '%currently unavailable%' and v_orders_after = v_orders_before and v_items_after = v_items_before
+    );
 
     select * into v_solo_res
     from public.create_private_order(
@@ -139,6 +171,14 @@ begin
         and v_solo_res.item_count = 2
         and v_solo_res.total_amount = (v_base_price + v_option_extra) * 2
     );
+
+    select i.id into v_solo_item_id
+    from public.order_items i
+    where i.order_id = v_solo_res.order_id
+    limit 1;
+
+    v_err := verify_pc_tmp.try_sql(format('select * from public.delete_own_room_order_item(%L)', v_solo_item_id));
+    perform verify_pc_tmp.assert_true('Solo order item cannot be deleted via delete_own_room_order_item', v_err like '%not_room_order_item%');
 
     -- Verify Staff can immediately see and confirm payment for solo order
     perform verify_pc_tmp.act_as(v_staff, 'authenticated');
@@ -307,6 +347,30 @@ begin
 
     select count(*) into v_cnt from public.order_rooms where id = v_room_empty_id;
     perform verify_pc_tmp.assert_true('Deleted empty room no longer exists', v_cnt = 0);
+
+    -- E. Deleting last item in an open room resets totals to 0 and prevents locking
+    insert into public.order_rooms (room_code, title, host_user_id, status)
+    values ('DELALL01', 'Delete Last Item Room', v_host, 'open')
+    returning id into v_room_delall_id;
+
+    insert into public.orders (order_number, customer_id, room_id, status, payment_method, payment_status, subtotal, discount_amount, total_amount)
+    values ('GRP-DELALL-01', v_host, v_room_delall_id, 'Waiting', 'cashier_sim', 'pending', 0, 0, 0)
+    returning id into v_delall_order_id;
+
+    insert into public.order_items (order_id, menu_item_id, member_user_id, item_name_snapshot, unit_base_price, options_snapshot, options_extra_price, quantity, line_total, notes)
+    values (v_delall_order_id, v_menu_id, v_host, '', 0, '[]'::jsonb, 0, 1, 0, 'Only host drink')
+    returning id into v_delall_item_id;
+
+    select * into v_del_res from public.delete_own_room_order_item(v_delall_item_id);
+    v_err := verify_pc_tmp.try_sql(format('update public.order_rooms set status = ''locked'' where id = %L', v_room_delall_id));
+    perform verify_pc_tmp.assert_true(
+        'Deleting last open room item returns 0 totals and subsequent lock fails with empty_room_order',
+        v_del_res.deleted_item_id = v_delall_item_id
+        and v_del_res.remaining_item_count = 0
+        and v_del_res.order_subtotal = 0
+        and v_del_res.order_total_amount = 0
+        and v_err like '%empty_room_order%'
+    );
 end $$;
 
 rollback;

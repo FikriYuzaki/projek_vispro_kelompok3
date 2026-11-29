@@ -87,7 +87,7 @@ begin
         if old.status is distinct from 'submitted' or new.status is distinct from 'submitted' then
             raise exception 'room_not_submitted' using errcode = 'P0001';
         end if;
-        if old.archived_at is not null and new.archived_at is null then
+        if old.archived_at is not null then
             raise exception 'cannot_unarchive_room' using errcode = 'P0001';
         end if;
     end if;
@@ -211,12 +211,17 @@ begin
         end;
 
         v_qty_text := trim(coalesce(v_elem ->> 'quantity', ''));
-        if v_qty_text !~ '^-?[0-9]+$' then
+        if v_qty_text !~ '^[1-9][0-9]?$' then
             raise exception 'Invalid item quantity: must be between 1 and 99' using errcode = 'P0001';
         end if;
         v_qty := v_qty_text::integer;
 
-        v_options := coalesce(v_elem -> 'options_snapshot', '[]'::jsonb);
+        v_options := case
+            when v_elem -> 'options_snapshot' is null
+                 or jsonb_typeof(v_elem -> 'options_snapshot') = 'null'
+                then '[]'::jsonb
+            else v_elem -> 'options_snapshot'
+        end;
         v_notes := left(trim(coalesce(v_elem ->> 'notes', '')), 200);
 
         insert into public.order_items (
@@ -295,6 +300,9 @@ as $$
 #variable_conflict use_column
 declare
     v_uid uuid;
+    v_order_id uuid;
+    v_pre_member_user_id uuid;
+    v_room_id uuid;
     v_item public.order_items%rowtype;
     v_order public.orders%rowtype;
     v_room public.order_rooms%rowtype;
@@ -309,6 +317,44 @@ begin
         raise exception 'invalid_request' using errcode = 'P0001';
     end if;
 
+    select i.order_id, i.member_user_id, o.room_id
+    into v_order_id, v_pre_member_user_id, v_room_id
+    from public.order_items i
+    join public.orders o on o.id = i.order_id
+    where i.id = p_order_item_id;
+
+    if not found then
+        raise exception 'order_item_not_found' using errcode = 'P0001';
+    end if;
+
+    if v_pre_member_user_id is distinct from v_uid then
+        raise exception 'forbidden_not_item_owner' using errcode = '42501';
+    end if;
+
+    if v_room_id is null then
+        raise exception 'not_room_order_item' using errcode = 'P0001';
+    end if;
+
+    select *
+    into v_room
+    from public.order_rooms r
+    where r.id = v_room_id
+    for update;
+
+    if not found then
+        raise exception 'room_not_found' using errcode = 'P0001';
+    end if;
+
+    select *
+    into v_order
+    from public.orders o
+    where o.id = v_order_id
+    for update;
+
+    if not found then
+        raise exception 'order_not_found' using errcode = 'P0001';
+    end if;
+
     select *
     into v_item
     from public.order_items i
@@ -319,32 +365,12 @@ begin
         raise exception 'order_item_not_found' using errcode = 'P0001';
     end if;
 
-    select *
-    into v_order
-    from public.orders o
-    where o.id = v_item.order_id
-    for update;
-
-    if not found then
-        raise exception 'order_not_found' using errcode = 'P0001';
-    end if;
-
-    if v_order.room_id is null then
-        raise exception 'not_room_order_item' using errcode = 'P0001';
-    end if;
-
-    select *
-    into v_room
-    from public.order_rooms r
-    where r.id = v_order.room_id
-    for update;
-
-    if not found then
-        raise exception 'room_not_found' using errcode = 'P0001';
-    end if;
-
     if v_room.status <> 'open' then
         raise exception 'room_not_open' using errcode = 'P0001';
+    end if;
+
+    if v_order.room_id is distinct from v_room.id then
+        raise exception 'not_room_order_item' using errcode = 'P0001';
     end if;
 
     if v_order.status <> 'Waiting' or v_order.payment_status <> 'pending' then
