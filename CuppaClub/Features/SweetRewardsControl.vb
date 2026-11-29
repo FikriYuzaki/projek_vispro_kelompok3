@@ -85,6 +85,12 @@ Namespace Features
         Private Sub ApplyRuntimeTheme()
             BackColor = AppTheme.CanvasCream
             AppTheme.StyleSecondaryButton(_refreshButton)
+            _refreshButton.Padding = New Padding(10, 0, 10, 0)
+            Dim refreshWidth = Math.Max(128, TextRenderer.MeasureText("Muat Ulang", _refreshButton.Font).Width + 32)
+            _refreshButton.MinimumSize = New Size(refreshWidth, 36)
+            _refreshButton.Width = refreshWidth
+            _refreshButton.Left = _balanceCard.ClientSize.Width - refreshWidth - 14
+            _balanceValueLabel.Width = Math.Max(120, _refreshButton.Left - _balanceValueLabel.Left - 8)
             AppTheme.StylePrimaryButton(_redeemButton)
 
             _historyGrid.ColumnHeadersDefaultCellStyle.BackColor = AppTheme.SidebarOat
@@ -516,17 +522,17 @@ Namespace Features
                 Case RewardsFailureKind.NotAuthenticated
                     Return "Sesi tidak aktif: masuk kembali untuk memuat " & subject & "."
                 Case RewardsFailureKind.Network
-                    Return "Koneksi bermasalah: " & subject & " belum termuat. Tekan Muat ulang untuk mencoba lagi."
+                    Return "Koneksi bermasalah: " & subject & " belum termuat. Tekan Muat Ulang untuk mencoba lagi."
                 Case RewardsFailureKind.NotConfigured
                     Return "Perhatian: " & ex.Message
                 Case Else
-                    Return "Gagal memuat " & subject & ". Tekan Muat ulang untuk mencoba lagi."
+                    Return "Gagal memuat " & subject & ". Tekan Muat Ulang untuk mencoba lagi."
             End Select
         End Function
 
         Private Sub UpdateTopButtons()
             _refreshButton.Enabled = Not _isLoading AndAlso Not _isRedeeming
-            _refreshButton.Text = If(_isLoading, "Memuat...", "Muat ulang")
+            _refreshButton.Text = If(_isLoading, "Memuat...", "Muat Ulang")
 
             If _showingHistory Then
                 AppTheme.StyleSecondaryButton(_catalogTabButton)

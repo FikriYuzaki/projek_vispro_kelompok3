@@ -2440,14 +2440,11 @@ Namespace Features
 
             Private ReadOnly _infoLabel As New Label()
             Private ReadOnly _draftListBox As New ListBox()
-            Private ReadOnly _jsonPreviewBox As New TextBox()
+            Private ReadOnly _summaryPreviewBox As New TextBox()
             Private ReadOnly _totalLabel As New Label()
-            Private ReadOnly _copyStatusLabel As New Label()
             Private ReadOnly _removeBtn As New Button()
             Private ReadOnly _clearAllBtn As New Button()
-            Private ReadOnly _copyJsonBtn As New Button()
             Private ReadOnly _closeBtn As New Button()
-            Private ReadOnly _monoFont As New Font("Consolas", 8.5F, FontStyle.Regular, GraphicsUnit.Point)
             Private _drafts As New List(Of ConfiguredDrinkDraft)()
 
             Public Sub New()
@@ -2456,7 +2453,7 @@ Namespace Features
                 StartPosition = FormStartPosition.CenterParent
                 MaximizeBox = False
                 MinimizeBox = False
-                ClientSize = New Size(660, 480)
+                ClientSize = New Size(680, 486)
                 BackColor = AppTheme.CanvasCream
                 Font = AppTheme.FontBody
                 ForeColor = AppTheme.TextPrimary
@@ -2468,17 +2465,17 @@ Namespace Features
                     .ForeColor = AppTheme.TextPrimary,
                     .Location = New Point(20, 16),
                     .TabIndex = 0,
-                    .Text = "Daftar Draft Minuman (Handoff ke Alur Pesanan)"
+                    .Text = "Daftar Draft Minuman"
                 }
 
                 _infoLabel.AutoSize = False
                 _infoLabel.Font = AppTheme.FontCaption
                 _infoLabel.ForeColor = AppTheme.TextSecondary
                 _infoLabel.Location = New Point(20, 40)
-                _infoLabel.Size = New Size(620, 32)
+                _infoLabel.Size = New Size(640, 34)
                 _infoLabel.TabIndex = 1
 
-                _draftListBox.Location = New Point(20, 78)
+                _draftListBox.Location = New Point(20, 80)
                 _draftListBox.Size = New Size(280, 294)
                 _draftListBox.BackColor = AppTheme.SurfaceMilk
                 _draftListBox.ForeColor = AppTheme.TextPrimary
@@ -2486,93 +2483,93 @@ Namespace Features
                 _draftListBox.BorderStyle = BorderStyle.FixedSingle
                 _draftListBox.AccessibleName = "Daftar draft minuman"
                 _draftListBox.TabIndex = 2
-                AddHandler _draftListBox.SelectedIndexChanged, Sub() UpdateSelectedJsonPreview()
+                AddHandler _draftListBox.SelectedIndexChanged, Sub() UpdateSelectedDraftPreview()
 
-                Dim jsonLbl As New Label With {
+                Dim summaryLbl As New Label With {
                     .AutoSize = True,
                     .Font = AppTheme.FontCaptionBold,
                     .ForeColor = AppTheme.TextSecondary,
-                    .Location = New Point(314, 78),
+                    .Location = New Point(316, 80),
                     .TabIndex = 3,
-                    .Text = "Snapshot JSON (siap dipetakan ke order_items)"
+                    .Text = "Ringkasan Pesanan Terpilih"
                 }
 
-                _jsonPreviewBox.Location = New Point(314, 98)
-                _jsonPreviewBox.Size = New Size(326, 274)
-                _jsonPreviewBox.Multiline = True
-                _jsonPreviewBox.ReadOnly = True
-                _jsonPreviewBox.ScrollBars = ScrollBars.Vertical
-                _jsonPreviewBox.BackColor = AppTheme.SurfaceMilk
-                _jsonPreviewBox.ForeColor = AppTheme.TextPrimary
-                _jsonPreviewBox.Font = _monoFont
-                _jsonPreviewBox.BorderStyle = BorderStyle.FixedSingle
-                _jsonPreviewBox.AccessibleName = "Preview JSON draft terpilih"
-                _jsonPreviewBox.TabIndex = 4
+                _summaryPreviewBox.Location = New Point(316, 100)
+                _summaryPreviewBox.Size = New Size(344, 274)
+                _summaryPreviewBox.Multiline = True
+                _summaryPreviewBox.ReadOnly = True
+                _summaryPreviewBox.ScrollBars = ScrollBars.Vertical
+                _summaryPreviewBox.BackColor = AppTheme.SurfaceMilk
+                _summaryPreviewBox.ForeColor = AppTheme.TextPrimary
+                _summaryPreviewBox.Font = AppTheme.FontBody
+                _summaryPreviewBox.BorderStyle = BorderStyle.FixedSingle
+                _summaryPreviewBox.AccessibleName = "Ringkasan pesanan terpilih"
+                _summaryPreviewBox.TabIndex = 4
 
                 _totalLabel.AutoSize = True
                 _totalLabel.Font = AppTheme.FontBodyBold
                 _totalLabel.ForeColor = AppTheme.PrimaryMocha
-                _totalLabel.Location = New Point(20, 382)
+                _totalLabel.Location = New Point(20, 388)
                 _totalLabel.TabIndex = 5
 
-                _copyStatusLabel.AutoSize = True
-                _copyStatusLabel.Font = AppTheme.FontCaptionBold
-                _copyStatusLabel.ForeColor = AppTheme.SageText
-                _copyStatusLabel.Location = New Point(20, 404)
-                _copyStatusLabel.Visible = False
-                _copyStatusLabel.TabIndex = 6
-
                 _removeBtn.Text = "Hapus Terpilih"
-                _removeBtn.Size = New Size(130, 34)
-                _removeBtn.Location = New Point(20, 428)
-                _removeBtn.TabIndex = 7
+                _removeBtn.TabIndex = 6
                 AppTheme.StyleSecondaryButton(_removeBtn)
                 AttachButtonFocusIndicator(_removeBtn)
                 AttachButtonEnabledStyle(_removeBtn, isPrimary:=False)
                 AddHandler _removeBtn.Click, AddressOf OnRemoveSelectedClick
 
                 _clearAllBtn.Text = "Bersihkan Semua"
-                _clearAllBtn.Size = New Size(142, 34)
-                _clearAllBtn.Location = New Point(158, 428)
-                _clearAllBtn.TabIndex = 8
+                _clearAllBtn.TabIndex = 7
                 AppTheme.StyleDangerButton(_clearAllBtn)
                 AttachButtonFocusIndicator(_clearAllBtn)
                 AddHandler _clearAllBtn.Click, AddressOf OnClearAllClick
 
-                _copyJsonBtn.Text = "Salin JSON"
-                _copyJsonBtn.Size = New Size(112, 34)
-                _copyJsonBtn.Location = New Point(410, 428)
-                _copyJsonBtn.TabIndex = 9
-                AppTheme.StyleSecondaryButton(_copyJsonBtn)
-                AttachButtonFocusIndicator(_copyJsonBtn)
-                AttachButtonEnabledStyle(_copyJsonBtn, isPrimary:=False)
-                AddHandler _copyJsonBtn.Click, AddressOf OnCopyJsonClick
-
                 _closeBtn.Text = "Tutup"
-                _closeBtn.Size = New Size(110, 34)
-                _closeBtn.Location = New Point(530, 428)
                 _closeBtn.DialogResult = DialogResult.Cancel
-                _closeBtn.TabIndex = 10
+                _closeBtn.TabIndex = 8
                 AppTheme.StylePrimaryButton(_closeBtn)
                 AttachButtonFocusIndicator(_closeBtn)
+
+                LayoutFooterButtons()
 
                 Controls.AddRange({
                     headerLbl,
                     _infoLabel,
                     _draftListBox,
-                    jsonLbl,
-                    _jsonPreviewBox,
+                    summaryLbl,
+                    _summaryPreviewBox,
                     _totalLabel,
-                    _copyStatusLabel,
                     _removeBtn,
                     _clearAllBtn,
-                    _copyJsonBtn,
                     _closeBtn
                 })
 
                 AddHandler AppSession.SessionChanged, AddressOf OnExternalDraftOrSessionChanged
                 AddHandler DrinkDraftHandoff.PendingDraftsChanged, AddressOf OnExternalDraftOrSessionChanged
                 ReloadDrafts()
+            End Sub
+
+            Private Sub LayoutFooterButtons()
+                Dim buttonY = ClientSize.Height - 54
+
+                _removeBtn.Padding = New Padding(12, 0, 12, 0)
+                Dim removeWidth = Math.Max(156, TextRenderer.MeasureText(_removeBtn.Text, _removeBtn.Font).Width + 36)
+                _removeBtn.MinimumSize = New Size(removeWidth, 36)
+                _removeBtn.Size = New Size(removeWidth, 36)
+                _removeBtn.Location = New Point(20, buttonY)
+
+                _clearAllBtn.Padding = New Padding(12, 0, 12, 0)
+                Dim clearWidth = Math.Max(184, TextRenderer.MeasureText(_clearAllBtn.Text, _clearAllBtn.Font).Width + 36)
+                _clearAllBtn.MinimumSize = New Size(clearWidth, 36)
+                _clearAllBtn.Size = New Size(clearWidth, 36)
+                _clearAllBtn.Location = New Point(_removeBtn.Right + 12, buttonY)
+
+                _closeBtn.Padding = New Padding(12, 0, 12, 0)
+                Dim closeWidth = Math.Max(116, TextRenderer.MeasureText(_closeBtn.Text, _closeBtn.Font).Width + 36)
+                _closeBtn.MinimumSize = New Size(closeWidth, 36)
+                _closeBtn.Size = New Size(closeWidth, 36)
+                _closeBtn.Location = New Point(ClientSize.Width - closeWidth - 20, buttonY)
             End Sub
 
             Private Sub OnExternalDraftOrSessionChanged(sender As Object, e As EventArgs)
@@ -2586,7 +2583,6 @@ Namespace Features
 
             Private Sub ReloadDrafts()
                 _draftListBox.Items.Clear()
-                _copyStatusLabel.Visible = False
 
                 If Not DrinkDraftHandoff.HasAuthenticatedOwner Then
                     _drafts = New List(Of ConfiguredDrinkDraft)()
@@ -2594,13 +2590,12 @@ Namespace Features
                     _totalLabel.Text = "Total draft siap kirim: 0 item | Estimasi subtotal: " & AppTheme.FormatRupiah(0D)
                     _clearAllBtn.Enabled = False
                     _removeBtn.Enabled = False
-                    _copyJsonBtn.Enabled = False
-                    _jsonPreviewBox.Text = "Masuk ke akun terlebih dahulu untuk melihat draft pesanan."
+                    _summaryPreviewBox.Text = "Masuk ke akun terlebih dahulu untuk melihat draft pesanan."
                     Return
                 End If
 
                 Dim activeLabel = If(AppSession.CurrentUser IsNot Nothing, AppSession.CurrentUser.DisplayLabel, "Pengguna")
-                _infoLabel.Text = $"Akun aktif: {activeLabel}. Draft disimpan terpisah per akun di memori untuk diteruskan ke Friends Order Room. Belum menulis orders/order_items ke database."
+                _infoLabel.Text = $"Akun aktif: {activeLabel}. Draft tersimpan sementara untuk diteruskan ke Friends Order Room (belum dikirim ke pesanan aktif)."
 
                 _drafts = DrinkDraftHandoff.GetPendingDrafts()
                 Dim grandTotal As Decimal = 0D
@@ -2616,46 +2611,95 @@ Namespace Features
                 If _draftListBox.Items.Count > 0 Then
                     _draftListBox.SelectedIndex = _draftListBox.Items.Count - 1
                 Else
-                    UpdateSelectedJsonPreview()
+                    UpdateSelectedDraftPreview()
                 End If
             End Sub
 
-            Private Sub UpdateSelectedJsonPreview()
-                _copyStatusLabel.Visible = False
+            Private Sub UpdateSelectedDraftPreview()
                 If Not DrinkDraftHandoff.HasAuthenticatedOwner Then
-                    _jsonPreviewBox.Text = "Masuk ke akun terlebih dahulu untuk melihat draft pesanan."
+                    _summaryPreviewBox.Text = "Masuk ke akun terlebih dahulu untuk melihat draft pesanan."
                     _removeBtn.Enabled = False
-                    _copyJsonBtn.Enabled = False
                     Return
                 End If
 
                 Dim idx = _draftListBox.SelectedIndex
                 If idx < 0 OrElse idx >= _drafts.Count Then
-                    _jsonPreviewBox.Text = "Belum ada draft tersimpan untuk akun ini."
+                    _summaryPreviewBox.Text = "Belum ada draft tersimpan untuk akun ini."
                     _removeBtn.Enabled = False
-                    _copyJsonBtn.Enabled = False
                     Return
                 End If
 
                 _removeBtn.Enabled = True
-                _copyJsonBtn.Enabled = True
-                _jsonPreviewBox.Text = _drafts(idx).ToDraftJson(indented:=True)
+                _summaryPreviewBox.Text = FormatDraftSummary(_drafts(idx))
+                _summaryPreviewBox.SelectionStart = 0
+                _summaryPreviewBox.SelectionLength = 0
             End Sub
 
-            Private Sub OnCopyJsonClick(sender As Object, e As EventArgs)
-                Dim idx = _draftListBox.SelectedIndex
-                If idx < 0 OrElse idx >= _drafts.Count Then Return
-                Try
-                    Clipboard.SetText(_drafts(idx).ToDraftJson(indented:=True))
-                    _copyStatusLabel.ForeColor = AppTheme.SageText
-                    _copyStatusLabel.Text = "JSON draft berhasil disalin ke clipboard."
-                    _copyStatusLabel.Visible = True
-                Catch
-                    _copyStatusLabel.ForeColor = AppTheme.ErrorText
-                    _copyStatusLabel.Text = "Clipboard sedang sibuk. Coba salin ulang."
-                    _copyStatusLabel.Visible = True
-                End Try
-            End Sub
+            Friend Shared Function FormatDraftSummary(draft As ConfiguredDrinkDraft) As String
+                If draft Is Nothing Then
+                    Return "Draft pesanan tidak tersedia."
+                End If
+
+                Dim byGroup As New Dictionary(Of String, List(Of String))(StringComparer.OrdinalIgnoreCase)
+                If draft.OptionsSnapshot IsNot Nothing Then
+                    For Each opt In draft.OptionsSnapshot
+                        If opt Is Nothing Then Continue For
+                        Dim groupKey = MenuOption.NormalizeGroupKey(opt.OptionGroup)
+                        Dim optName = If(opt.OptionName, String.Empty).Trim()
+                        If String.IsNullOrEmpty(optName) Then Continue For
+
+                        Dim displayText = If(
+                            opt.ExtraPrice > 0D,
+                            $"{optName} (+{AppTheme.FormatRupiah(opt.ExtraPrice)})",
+                            optName
+                        )
+
+                        Dim list As List(Of String) = Nothing
+                        If Not byGroup.TryGetValue(groupKey, list) Then
+                            list = New List(Of String)()
+                            byGroup(groupKey) = list
+                        End If
+                        list.Add(displayText)
+                    Next
+                End If
+
+                Dim lines As New List(Of String)()
+                lines.Add($"Minuman: {If(String.IsNullOrWhiteSpace(draft.ItemNameSnapshot), "-", draft.ItemNameSnapshot.Trim())}")
+                If Not String.IsNullOrWhiteSpace(draft.CategorySnapshot) Then
+                    lines.Add($"Kategori: {draft.CategorySnapshot.Trim()}")
+                End If
+
+                lines.Add(String.Empty)
+                lines.Add("Detail Kustomisasi:")
+                Dim primaryGroups As String() = {"size", "sugar", "ice", "milk", "topping"}
+                Dim handledGroups As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+                For Each grpKey In primaryGroups
+                    handledGroups.Add(grpKey)
+                    Dim label = MenuOption.GetGroupDisplayName(grpKey)
+                    Dim vals As List(Of String) = Nothing
+                    If byGroup.TryGetValue(grpKey, vals) AndAlso vals.Count > 0 Then
+                        lines.Add($"- {label}: {String.Join(", ", vals)}")
+                    Else
+                        lines.Add($"- {label}: -")
+                    End If
+                Next
+
+                For Each kvp In byGroup
+                    If handledGroups.Contains(kvp.Key) OrElse kvp.Value.Count = 0 Then Continue For
+                    Dim extraLabel = MenuOption.GetGroupDisplayName(kvp.Key)
+                    lines.Add($"- {extraLabel}: {String.Join(", ", kvp.Value)}")
+                Next
+
+                lines.Add(String.Empty)
+                lines.Add($"Jumlah: {draft.Quantity} cup")
+                lines.Add($"Harga Dasar: {AppTheme.FormatRupiah(draft.UnitBasePrice)}")
+                lines.Add($"Tambahan Opsi: {AppTheme.FormatRupiah(draft.OptionsExtraPrice)}")
+                lines.Add($"Harga per Cup: {AppTheme.FormatRupiah(draft.UnitTotal)}")
+                lines.Add($"Subtotal Item: {AppTheme.FormatRupiah(draft.LineTotal)}")
+                lines.Add($"Catatan: {If(String.IsNullOrWhiteSpace(draft.Notes), "-", draft.Notes.Trim())}")
+
+                Return String.Join(Environment.NewLine, lines)
+            End Function
 
             Private Sub OnRemoveSelectedClick(sender As Object, e As EventArgs)
                 Dim idx = _draftListBox.SelectedIndex
@@ -2673,7 +2717,6 @@ Namespace Features
                 If disposing Then
                     RemoveHandler AppSession.SessionChanged, AddressOf OnExternalDraftOrSessionChanged
                     RemoveHandler DrinkDraftHandoff.PendingDraftsChanged, AddressOf OnExternalDraftOrSessionChanged
-                    _monoFont.Dispose()
                 End If
                 MyBase.Dispose(disposing)
             End Sub

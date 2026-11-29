@@ -487,7 +487,7 @@ Namespace Features
             Me._balanceValueLabel.ForeColor = System.Drawing.Color.FromArgb(59, 38, 28)
             Me._balanceValueLabel.Location = New System.Drawing.Point(14, 26)
             Me._balanceValueLabel.Name = "_balanceValueLabel"
-            Me._balanceValueLabel.Size = New System.Drawing.Size(200, 32)
+            Me._balanceValueLabel.Size = New System.Drawing.Size(176, 32)
             Me._balanceValueLabel.TabIndex = 1
             Me._balanceValueLabel.Text = "-"
             Me._balanceValueLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft
@@ -505,11 +505,12 @@ Namespace Features
             '
             '_refreshButton
             '
-            Me._refreshButton.Location = New System.Drawing.Point(226, 14)
+            Me._refreshButton.Location = New System.Drawing.Point(198, 14)
+            Me._refreshButton.MinimumSize = New System.Drawing.Size(124, 36)
             Me._refreshButton.Name = "_refreshButton"
-            Me._refreshButton.Size = New System.Drawing.Size(100, 34)
+            Me._refreshButton.Size = New System.Drawing.Size(128, 36)
             Me._refreshButton.TabIndex = 3
-            Me._refreshButton.Text = "Muat ulang"
+            Me._refreshButton.Text = "Muat Ulang"
             Me._refreshButton.UseVisualStyleBackColor = False
             '
             '_subtitleLabel
