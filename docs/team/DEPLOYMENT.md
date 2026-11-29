@@ -52,7 +52,10 @@ Untuk penyiapan atau audit skema database Supabase yang konsisten dengan build a
 7. `supabase/migrations/20261129142000_restrict_orders_update_columns.sql`
 8. `supabase/seed_menu.sql` (seed katalog awal 8 menu & opsi kustomisasi)
 
-Catatan: `supabase/migrations/20261128_sweet_rewards_redeem_rpc.sql` **sengaja belum diterapkan** karena fitur penukaran poin di aplikasi masih dikunci (`RewardsService.RedeemBackendApproved = False`).
+Catatan:
+- `supabase/migrations/20261128_sweet_rewards_redeem_rpc.sql` digantikan oleh draft baru `supabase/migrations/20261129181000_sweet_rewards_earn_redeem_reversal.sql`.
+- Dua migrasi lanjutan tahap final (`supabase/migrations/20261129180000_harden_orders_rooms_and_payment_rpc.sql` dan `supabase/migrations/20261129181000_sweet_rewards_earn_redeem_reversal.sql`) sudah teruji di PostgreSQL 18 lokal ([verify_feature_completion_rollback.sql](../../supabase/tests/verify_feature_completion_rollback.sql)), dan **belum diterapkan ke Production**. Fitur penukaran poin tetap terkunci (`RewardsService.RedeemBackendApproved = False`).
+- Daftar aset foto menu asli terkompresi beserta lisensi dan pemetaan UUID tersedia di [MENU_PHOTO_CREDITS.md](../assets/MENU_PHOTO_CREDITS.md).
 
 ### Ringkasan Pembagian Role Produksi
 - **Customer (`customer`):** membaca katalog, membuat pesanan & room, membaca pesanan/profil/riwayat miliknya sendiri; dilarang mengubah `profiles.role` maupun `orders.status`.

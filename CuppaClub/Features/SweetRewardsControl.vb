@@ -645,9 +645,14 @@ Namespace Features
                 _pendingRequestId = Guid.Empty
                 _pendingRewardId = String.Empty
                 _transientKind = FeedbackKind.Success
-                _transientText = "Berhasil: " & If(outcome.RewardTitle.Length > 0, outcome.RewardTitle, item.Title) &
-                                 " ditukar. Poin terpakai " & outcome.PointsSpent.ToString("N0", IdCulture) &
-                                 ", saldo sekarang " & outcome.BalanceAfter.ToString("N0", IdCulture) & " poin."
+                If outcome.AlreadyProcessed Then
+                    _transientText = "Permintaan penukaran ini sudah diproses sebelumnya. Saldo sekarang " &
+                                     outcome.BalanceAfter.ToString("N0", IdCulture) & " poin."
+                Else
+                    _transientText = "Berhasil: " & If(outcome.RewardTitle.Length > 0, outcome.RewardTitle, item.Title) &
+                                     " ditukar. Poin terpakai " & outcome.PointsSpent.ToString("N0", IdCulture) &
+                                     ", saldo sekarang " & outcome.BalanceAfter.ToString("N0", IdCulture) & " poin."
+                End If
             Else
                 If failure IsNot Nothing AndAlso failure.IsDefinitive Then
                     _pendingRequestId = Guid.Empty

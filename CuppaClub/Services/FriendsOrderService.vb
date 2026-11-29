@@ -148,6 +148,7 @@ Namespace Services
         Function GetOrderItemsAsync(orderId As String) As Task(Of List(Of BrewOrderItem))
         Function InsertOrderItemAsync(item As BrewOrderItem) As Task(Of BrewOrderItem)
         Function LockRoomAsync(roomId As String, lockedAtUtc As DateTimeOffset) As Task(Of OrderRoom)
+        Function SubmitRoomOrderRpcAsync(roomId As String) As Task(Of SubmitRoomOrderResult)
         Function GetAvailableMenuItemsAsync() As Task(Of List(Of MenuItem))
         Function SubscribeRoomAsync(
             roomId As String,
@@ -370,6 +371,34 @@ Namespace Services
                 "Room tidak dapat dikunci. Hanya host room yang memiliki izin mengunci room yang masih terbuka.")
         End Function
 
+        Public Async Function SubmitRoomOrderRpcAsync(roomId As String) As Task(Of SubmitRoomOrderResult) Implements IFriendsOrderDataSource.SubmitRoomOrderRpcAsync
+            Dim client = Await SupabaseClientProvider.GetClientAsync().ConfigureAwait(False)
+            Dim parameters As New Dictionary(Of String, Object) From {
+                {"p_room_id", roomId}
+            }
+
+            Dim response = Await client.Rpc("submit_room_order", parameters).ConfigureAwait(False)
+            Dim content = If(response?.Content, String.Empty).Trim()
+
+            If String.IsNullOrWhiteSpace(content) OrElse content = "[]" OrElse content = "null" Then
+                Throw New FriendsOrderException(FriendsOrderErrorKind.Unknown, "RPC submit_room_order tidak mengembalikan hasil.")
+            End If
+
+            If content.StartsWith("[", StringComparison.Ordinal) Then
+                Dim rows = JsonSerializer.Deserialize(Of List(Of SubmitRoomOrderResult))(content, RpcJsonOptions)
+                If rows IsNot Nothing AndAlso rows.Count > 0 AndAlso Not String.IsNullOrWhiteSpace(rows(0).RoomId) Then
+                    Return rows(0)
+                End If
+            Else
+                Dim singleRow = JsonSerializer.Deserialize(Of SubmitRoomOrderResult)(content, RpcJsonOptions)
+                If singleRow IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(singleRow.RoomId) Then
+                    Return singleRow
+                End If
+            End If
+
+            Throw New FriendsOrderException(FriendsOrderErrorKind.Unknown, "Respons RPC submit_room_order tidak valid.")
+        End Function
+
         Public Async Function GetAvailableMenuItemsAsync() As Task(Of List(Of MenuItem)) Implements IFriendsOrderDataSource.GetAvailableMenuItemsAsync
             Dim client = Await SupabaseClientProvider.GetClientAsync().ConfigureAwait(False)
             Dim response = Await client.From(Of MenuItem)().
@@ -474,17 +503,16 @@ Namespace Services
                     .Table = "room_members",
                     .Filter = $"room_id=eq.{roomId}"
                 })
+                channel.OnPostgresChange(pgHandler, PostgresChangesOptions.ListenType.All, New PostgresChangesFilter With {
+                    .Schema = "public",
+                    .Table = "orders",
+                    .Filter = $"room_id=eq.{roomId}"
+                })
                 If Not String.IsNullOrWhiteSpace(parentOrderId) Then
                     channel.OnPostgresChange(pgHandler, PostgresChangesOptions.ListenType.All, New PostgresChangesFilter With {
                         .Schema = "public",
                         .Table = "order_items",
                         .Filter = $"order_id=eq.{parentOrderId}"
-                    })
-                Else
-                    channel.OnPostgresChange(pgHandler, PostgresChangesOptions.ListenType.All, New PostgresChangesFilter With {
-                        .Schema = "public",
-                        .Table = "orders",
-                        .Filter = $"room_id=eq.{roomId}"
                     })
                 End If
 
@@ -800,11 +828,82 @@ Namespace Services
 
                 EnsureRoomOpenForMutations(room)
 
+                Dim parentOrder = Await _dataSource.GetParentOrderByRoomAsync(cleanRoomId).ConfigureAwait(False)
+                If parentOrder Is Nothing OrElse String.IsNullOrWhiteSpace(parentOrder.Id) Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.InvalidInput,
+                        "Tambahkan minimal 1 pesanan sebelum mengunci room.")
+                End If
+
+                Dim items = Await _dataSource.GetOrderItemsAsync(parentOrder.Id).ConfigureAwait(False)
+                If items Is Nothing OrElse items.Count = 0 Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.InvalidInput,
+                        "Tambahkan minimal 1 pesanan sebelum mengunci room.")
+                End If
+
                 Return Await _dataSource.LockRoomAsync(cleanRoomId, DateTimeOffset.UtcNow).ConfigureAwait(False)
             Catch ex As FriendsOrderException
                 Throw
             Catch ex As Exception
                 Throw MapException(ex, "Gagal mengunci room.")
+            End Try
+        End Function
+
+        Public Async Function SubmitRoomOrderAsync(roomId As String) As Task(Of SubmitRoomOrderResult)
+            EnsureConfigured()
+            Dim user = RequireAuthenticatedUser()
+
+            Dim cleanRoomId = If(roomId, String.Empty).Trim()
+            If String.IsNullOrWhiteSpace(cleanRoomId) Then
+                Throw New FriendsOrderException(FriendsOrderErrorKind.InvalidInput, "ID room tidak valid.")
+            End If
+
+            Try
+                Dim room = Await _dataSource.GetRoomByIdAsync(cleanRoomId).ConfigureAwait(False)
+                If room Is Nothing Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.Unauthorized,
+                        "Room tidak ditemukan atau Anda tidak memiliki akses ke room ini.")
+                End If
+
+                If Not room.IsHost(user.Id) AndAlso Not user.IsStaff Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.Unauthorized,
+                        "Hanya host room atau staf yang dapat mengirimkan pesanan room.")
+                End If
+
+                If room.IsCancelled Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.RoomCancelled,
+                        "Room sudah dibatalkan dan tidak dapat dikirim.")
+                End If
+
+                If room.IsOpen Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.InvalidInput,
+                        "Kunci room terlebih dahulu sebelum mengirimkan pesanan grup.")
+                End If
+
+                Dim parentOrder = Await _dataSource.GetParentOrderByRoomAsync(cleanRoomId).ConfigureAwait(False)
+                If parentOrder Is Nothing OrElse String.IsNullOrWhiteSpace(parentOrder.Id) Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.InvalidInput,
+                        "Tambahkan minimal 1 pesanan sebelum mengirimkan pesanan room.")
+                End If
+
+                Dim items = Await _dataSource.GetOrderItemsAsync(parentOrder.Id).ConfigureAwait(False)
+                If items Is Nothing OrElse items.Count = 0 Then
+                    Throw New FriendsOrderException(
+                        FriendsOrderErrorKind.InvalidInput,
+                        "Tambahkan minimal 1 pesanan sebelum mengirimkan pesanan room.")
+                End If
+
+                Return Await _dataSource.SubmitRoomOrderRpcAsync(cleanRoomId).ConfigureAwait(False)
+            Catch ex As FriendsOrderException
+                Throw
+            Catch ex As Exception
+                Throw MapException(ex, "Gagal mengirimkan pesanan room.")
             End Try
         End Function
 
@@ -1029,11 +1128,47 @@ Namespace Services
             End If
             Dim combined = (raw & " " & content).Trim()
 
+            If ContainsAny(combined, "submit_room_order") AndAlso
+               ContainsAny(combined, "not found", "does not exist", "PGRST202", "42883", "schema cache", "could not find the function") Then
+                Return New FriendsOrderException(
+                    FriendsOrderErrorKind.RpcNotDeployed,
+                    "RPC 'submit_room_order' belum tersedia di server. Migrasi 20261129180000 belum diterapkan.",
+                    ex)
+            End If
+
             If ContainsAny(combined, "PGRST202", "42883", "could not find the function", "join_room_by_code") AndAlso
                ContainsAny(combined, "not found", "does not exist", "PGRST202", "42883", "schema cache") Then
                 Return New FriendsOrderException(
                     FriendsOrderErrorKind.RpcNotDeployed,
                     "RPC 'join_room_by_code' belum tersedia di Supabase bersama. Informasikan Fikri untuk menerapkan migration 20261129032253_secure_order_rooms_rls_and_rpc.sql.",
+                    ex)
+            End If
+
+            If ContainsAny(combined, "forbidden_host_or_staff_only") Then
+                Return New FriendsOrderException(
+                    FriendsOrderErrorKind.Unauthorized,
+                    "Perubahan status kirim room hanya boleh dilakukan oleh host atau staf melalui prosedur submit_room_order.",
+                    ex)
+            End If
+
+            If ContainsAny(combined, "invalid_room_status_transition") Then
+                Return New FriendsOrderException(
+                    FriendsOrderErrorKind.InvalidInput,
+                    "Transisi status room tidak valid.",
+                    ex)
+            End If
+
+            If ContainsAny(combined, "room_must_be_locked") Then
+                Return New FriendsOrderException(
+                    FriendsOrderErrorKind.InvalidInput,
+                    "Kunci room terlebih dahulu sebelum mengirimkan pesanan grup.",
+                    ex)
+            End If
+
+            If ContainsAny(combined, "empty_room_order") Then
+                Return New FriendsOrderException(
+                    FriendsOrderErrorKind.InvalidInput,
+                    "Tambahkan minimal 1 item pesanan sebelum mengunci atau mengirim room.",
                     ex)
             End If
 

@@ -11,8 +11,13 @@ Namespace Services
         Private Const MaxPhotoBytes As Long = 2L * 1024L * 1024L
 
         Private Shared ReadOnly AllowedExtensions As HashSet(Of String) = New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {
-            ".jpg", ".jpeg", ".png", ".webp"
+            ".jpg", ".jpeg", ".png"
         }
+
+        Public Shared Function IsAllowedPhotoExtension(extension As String) As Boolean
+            If String.IsNullOrWhiteSpace(extension) Then Return False
+            Return AllowedExtensions.Contains(extension.Trim())
+        End Function
 
         Public Async Function GetMenuItemsAsync() As Task(Of List(Of MenuItem))
             Dim client = Await SupabaseClientProvider.GetClientAsync()
@@ -95,8 +100,8 @@ Namespace Services
             End If
 
             Dim info As New FileInfo(localFilePath)
-            If Not AllowedExtensions.Contains(info.Extension) Then
-                Throw New InvalidOperationException("Format foto harus JPG, PNG, atau WEBP.")
+            If Not IsAllowedPhotoExtension(info.Extension) Then
+                Throw New InvalidOperationException("Format foto harus JPG, JPEG, atau PNG.")
             End If
             If info.Length = 0 OrElse info.Length > MaxPhotoBytes Then
                 Throw New InvalidOperationException("Ukuran foto maksimal 2 MB dan tidak boleh kosong.")
