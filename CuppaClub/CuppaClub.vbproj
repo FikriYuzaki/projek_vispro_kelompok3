@@ -96,11 +96,16 @@
     <PackageReference Include="Supabase" Version="8.12.0" />
   </ItemGroup>
 
-  <ItemGroup Condition="Exists('appsettings.json')">
+  <ItemGroup Condition="Exists('appsettings.json') And '$(PublishSingleFile)' != 'true'">
     <None Update="appsettings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('appsettings.json') And '$(PublishSingleFile)' == 'true'">
+    <None Remove="appsettings.json" />
+    <EmbeddedResource Include="appsettings.json" LogicalName="CuppaClub.appsettings.json" />
   </ItemGroup>
 
   <UsingTask
