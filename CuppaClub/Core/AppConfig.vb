@@ -108,6 +108,11 @@ Namespace Core
                 Return fromPackaged
             End If
 
+            Dim fromEmbedded = TryReadEmbeddedJsonConfig("CuppaClub.appsettings.json", "appsettings.json (Embedded)")
+            If fromEmbedded IsNot Nothing Then
+                Return fromEmbedded
+            End If
+
             Return New SupabaseSettings()
         End Function
 
@@ -190,6 +195,38 @@ Namespace Core
 
             Try
                 Dim json = File.ReadAllText(filePath, Encoding.UTF8)
+                Return TryParseJsonConfig(json, sourceLabel)
+            Catch
+                Return Nothing
+            End Try
+        End Function
+
+        Private Shared Function TryReadEmbeddedJsonConfig(resourceName As String, sourceLabel As String) As SupabaseSettings
+            If String.IsNullOrWhiteSpace(resourceName) Then
+                Return Nothing
+            End If
+
+            Try
+                Using stream = GetType(AppConfig).Assembly.GetManifestResourceStream(resourceName)
+                    If stream Is Nothing Then
+                        Return Nothing
+                    End If
+                    Using reader As New StreamReader(stream, Encoding.UTF8)
+                        Dim json = reader.ReadToEnd()
+                        Return TryParseJsonConfig(json, sourceLabel)
+                    End Using
+                End Using
+            Catch
+                Return Nothing
+            End Try
+        End Function
+
+        Private Shared Function TryParseJsonConfig(json As String, sourceLabel As String) As SupabaseSettings
+            If String.IsNullOrWhiteSpace(json) Then
+                Return Nothing
+            End If
+
+            Try
                 Dim payload = JsonSerializer.Deserialize(Of ConfigPayload)(json, New JsonSerializerOptions With {
                     .PropertyNameCaseInsensitive = True
                 })
