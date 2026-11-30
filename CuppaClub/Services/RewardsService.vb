@@ -7,6 +7,7 @@ Imports System.Text.Json
 Imports CuppaClub.Core
 Imports CuppaClub.Models
 Imports Supabase.Postgrest
+Imports Supabase.Postgrest.Exceptions
 
 Namespace Services
     Public Enum RewardsFailureKind
@@ -58,9 +59,8 @@ Namespace Services
     End Class
 
     Public NotInheritable Class RewardsService
-        ' Flip to True only after Fikri has reviewed and applied the redeem_reward migration to the
-        ' shared project and the RPC has been verified there. Until then the UI keeps redeem disabled.
-        Public Const RedeemBackendApproved As Boolean = False
+        ' Production migration 20261130030000_enable_sweet_rewards_redeem_rpc.sql has been applied and verified.
+        Public Const RedeemBackendApproved As Boolean = True
         Public Const RedeemUnavailableText As String = "Penukaran belum tersedia"
 
         Private Const BalancePageSize As Integer = 1000
@@ -112,7 +112,11 @@ Namespace Services
 
             Try
                 RequireSameUser(userId)
-                If String.IsNullOrWhiteSpace(rewardId) OrElse requestId = Guid.Empty Then
+                Dim parsedRewardId As Guid
+                If String.IsNullOrWhiteSpace(rewardId) OrElse
+                   Not Guid.TryParse(rewardId.Trim(), parsedRewardId) OrElse
+                   parsedRewardId = Guid.Empty OrElse
+                   requestId = Guid.Empty Then
                     Throw New RewardsServiceException(RewardsFailureKind.InvalidRequest, "Permintaan penukaran tidak valid.")
                 End If
 
@@ -120,8 +124,8 @@ Namespace Services
                 RequireClientUser(client, userId)
 
                 Dim args As New Dictionary(Of String, Object) From {
-                    {"p_reward_id", rewardId.Trim()},
-                    {"p_request_id", requestId.ToString()}
+                    {"p_reward_id", parsedRewardId.ToString("D")},
+                    {"p_request_id", requestId.ToString("D")}
                 }
                 Dim response = Await client.Rpc("redeem_reward", args)
                 Return ParseRedeemOutcome(If(response Is Nothing, Nothing, response.Content))
@@ -203,7 +207,11 @@ Namespace Services
                         row = row(0)
                     End If
 
-                    Return New RedeemOutcome With {
+                    If row.ValueKind <> JsonValueKind.Object Then
+                        Throw New RewardsServiceException(RewardsFailureKind.Unknown, "Format respons penukaran dari server tidak valid.")
+                    End If
+
+                    Dim outcome As New RedeemOutcome With {
                         .TransactionId = ReadString(row, "transaction_id"),
                         .RewardId = ReadString(row, "reward_id"),
                         .RewardTitle = ReadString(row, "reward_title"),
@@ -211,6 +219,10 @@ Namespace Services
                         .BalanceAfter = ReadLong(row, "balance_after"),
                         .AlreadyProcessed = ReadBool(row, "already_processed")
                     }
+                    If String.IsNullOrWhiteSpace(outcome.TransactionId) Then
+                        Throw New RewardsServiceException(RewardsFailureKind.Unknown, "Server tidak mengembalikan ID transaksi penukaran.")
+                    End If
+                    Return outcome
                 End Using
             Catch ex As JsonException
                 Throw New RewardsServiceException(RewardsFailureKind.Unknown, "Respons penukaran dari server tidak dapat dibaca.", ex)
@@ -257,18 +269,32 @@ Namespace Services
                     "Tidak dapat menghubungi server. Periksa koneksi internet lalu coba lagi.", ex)
             End If
 
-            Dim text = ex.Message
-            If ex.InnerException IsNot Nothing Then
-                text &= " " & ex.InnerException.Message
+            Dim text = If(ex?.Message, String.Empty)
+            If ex IsNot Nothing AndAlso ex.InnerException IsNot Nothing Then
+                text &= " " & If(ex.InnerException.Message, String.Empty)
+            End If
+
+            Dim pgEx = TryCast(ex, PostgrestException)
+            If pgEx IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(pgEx.Content) Then
+                text &= " " & pgEx.Content
             End If
 
             Dim mapped As RewardsFailureKind? = MapServerCode(text)
             If mapped.HasValue Then
                 Dim msg = MessageFor(mapped.Value)
-                If If(text, String.Empty).IndexOf("negative_balance", StringComparison.OrdinalIgnoreCase) >= 0 Then
+                If text.IndexOf("negative_balance", StringComparison.OrdinalIgnoreCase) >= 0 Then
                     msg = "Saldo poin Anda sedang negatif akibat reversal transaksi. Penukaran reward diblokir sampai saldo kembali mencukupi."
                 End If
                 Return New RewardsServiceException(mapped.Value, msg, ex)
+            End If
+
+            If pgEx IsNot Nothing Then
+                If pgEx.StatusCode = 401 Then
+                    Return New RewardsServiceException(RewardsFailureKind.NotAuthenticated, MessageFor(RewardsFailureKind.NotAuthenticated), ex)
+                End If
+                If pgEx.StatusCode = 403 Then
+                    Return New RewardsServiceException(RewardsFailureKind.Forbidden, MessageFor(RewardsFailureKind.Forbidden), ex)
+                End If
             End If
 
             Return New RewardsServiceException(RewardsFailureKind.Unknown,
@@ -282,15 +308,16 @@ Namespace Services
             If lower.Contains("out_of_stock") Then Return RewardsFailureKind.OutOfStock
             If lower.Contains("reward_unavailable") Then Return RewardsFailureKind.RewardUnavailable
             If lower.Contains("reward_not_found") Then Return RewardsFailureKind.RewardNotFound
-            If lower.Contains("invalid_request") Then Return RewardsFailureKind.InvalidRequest
-            If lower.Contains("not_authenticated") OrElse lower.Contains("jwt expired") OrElse lower.Contains("invalid jwt") Then
+            If lower.Contains("invalid_request") OrElse lower.Contains("22p02") Then Return RewardsFailureKind.InvalidRequest
+            If lower.Contains("not_authenticated") OrElse lower.Contains("jwt expired") OrElse
+               lower.Contains("invalid jwt") OrElse lower.Contains("pgrst301") Then
                 Return RewardsFailureKind.NotAuthenticated
             End If
             If lower.Contains("permission denied") OrElse lower.Contains("42501") OrElse
                lower.Contains("row-level security") OrElse lower.Contains("not allowed") Then
                 Return RewardsFailureKind.Forbidden
             End If
-            If lower.Contains("could not find the function") OrElse lower.Contains("pgrst202") Then
+            If lower.Contains("could not find the function") OrElse lower.Contains("pgrst202") OrElse lower.Contains("42883") Then
                 Return RewardsFailureKind.RedeemUnavailable
             End If
 

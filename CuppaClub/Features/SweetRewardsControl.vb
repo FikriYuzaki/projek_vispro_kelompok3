@@ -216,8 +216,14 @@ Namespace Features
 
             If newCatalogError Is Nothing Then
                 _catalog = If(newCatalog, New List(Of RewardCatalogItem)())
+                If _selectedRewardId.Length > 0 AndAlso Not _catalog.Any(Function(r) String.Equals(r.Id, _selectedRewardId, StringComparison.OrdinalIgnoreCase)) Then
+                    _selectedRewardId = String.Empty
+                End If
             Else
-                _catalog = New List(Of RewardCatalogItem)()
+                If Not keepMessage OrElse _catalog.Count = 0 Then
+                    _catalog = New List(Of RewardCatalogItem)()
+                    _selectedRewardId = String.Empty
+                End If
                 _catalogError = newCatalogError
             End If
 
@@ -230,13 +236,11 @@ Namespace Features
                 _history = snapshot.History
                 _lastUpdatedAt = DateTime.Now
             Else
-                _balance = Nothing
-                _history = New List(Of RewardTransaction)()
+                If Not keepMessage OrElse Not _balance.HasValue Then
+                    _balance = Nothing
+                    _history = New List(Of RewardTransaction)()
+                End If
                 _accountError = If(newAccountError, New RewardsServiceException(RewardsFailureKind.Unknown, "Data akun tidak dapat dimuat."))
-            End If
-
-            If _selectedRewardId.Length > 0 AndAlso Not _catalog.Any(Function(r) String.Equals(r.Id, _selectedRewardId, StringComparison.OrdinalIgnoreCase)) Then
-                _selectedRewardId = String.Empty
             End If
 
             RenderAll()
@@ -362,7 +366,9 @@ Namespace Features
         End Function
 
         Private Function GetBlock(item As RewardCatalogItem) As RedeemBlock
-            If Not AppSession.IsAuthenticated Then Return RedeemBlock.NotAuthenticated
+            If AppSession.CurrentUser Is Nothing OrElse String.IsNullOrWhiteSpace(AppSession.CurrentUser.Id) Then
+                Return RedeemBlock.NotAuthenticated
+            End If
             If item.Availability = RewardAvailability.Unavailable Then Return RedeemBlock.Unavailable
             If item.Availability = RewardAvailability.OutOfStock Then Return RedeemBlock.OutOfStock
             If Not _balance.HasValue Then Return RedeemBlock.BalanceUnknown
@@ -409,25 +415,33 @@ Namespace Features
             _detailStockLabel.Text = stockText
 
             Dim block = GetBlock(item)
-            Select Case block
-                Case RedeemBlock.NotAuthenticated
-                    _detailBalanceLabel.Text = "Masuk untuk melihat kecukupan saldo."
-                Case RedeemBlock.BalanceUnknown
-                    _detailBalanceLabel.Text = "Saldo belum dapat dimuat, kecukupan poin belum dapat dipastikan."
-                Case Else
-                    Dim balance = _balance.GetValueOrDefault()
-                    If balance >= item.PointsCost Then
-                        _detailBalanceLabel.Text = "Saldo mencukupi. Sisa setelah penukaran: " & (balance - item.PointsCost).ToString("N0", IdCulture) & " poin."
-                    Else
-                        _detailBalanceLabel.Text = "Saldo kurang " & (item.PointsCost - balance).ToString("N0", IdCulture) & " poin."
-                    End If
-            End Select
+            If AppSession.CurrentUser Is Nothing OrElse String.IsNullOrWhiteSpace(AppSession.CurrentUser.Id) Then
+                _detailBalanceLabel.Text = "Masuk untuk melihat kecukupan saldo."
+            ElseIf Not _balance.HasValue Then
+                _detailBalanceLabel.Text = "Saldo belum dapat dimuat, kecukupan poin belum dapat dipastikan."
+            Else
+                Dim balance = _balance.Value
+                If balance >= item.PointsCost Then
+                    _detailBalanceLabel.Text = "Saldo mencukupi. Sisa setelah penukaran: " & (balance - item.PointsCost).ToString("N0", IdCulture) & " poin."
+                Else
+                    _detailBalanceLabel.Text = "Saldo kurang " & (item.PointsCost - balance).ToString("N0", IdCulture) & " poin."
+                End If
+            End If
 
             Dim canRedeem = RewardsService.RedeemBackendApproved AndAlso block = RedeemBlock.None AndAlso Not _isLoading
             _redeemButton.Enabled = canRedeem
             _redeemButton.Text = If(_isRedeeming, "Memproses penukaran...", "Tukar reward")
 
-            _redeemNoteLabel.Text = BuildRedeemNote(block)
+            If RewardsService.RedeemBackendApproved AndAlso block = RedeemBlock.None AndAlso Not _isLoading Then
+                _redeemNoteLabel.BackColor = AppTheme.TaupeTint
+                _redeemNoteLabel.ForeColor = AppTheme.TaupeText
+            Else
+                _redeemNoteLabel.BackColor = AppTheme.WarningTint
+                _redeemNoteLabel.ForeColor = AppTheme.WarningText
+            End If
+            _redeemNoteLabel.Text = If(RewardsService.RedeemBackendApproved AndAlso _isLoading AndAlso block = RedeemBlock.None,
+                                       "Memuat pembaruan data akun sebelum penukaran.",
+                                       BuildRedeemNote(block))
             LayoutDetail()
         End Sub
 
@@ -499,6 +513,9 @@ Namespace Features
             End If
 
             _feedbackLabel.Text = text
+            Dim availWidth = Math.Max(160, _feedbackPanel.ClientSize.Width - _feedbackPanel.Padding.Horizontal)
+            Dim textHeight = _feedbackLabel.GetPreferredSize(New Size(availWidth, 0)).Height
+            _feedbackPanel.Height = Math.Max(56, textHeight + _feedbackPanel.Padding.Vertical + 12)
             Select Case kind
                 Case FeedbackKind.Success
                     _feedbackLabel.BackColor = AppTheme.SageTint
@@ -562,6 +579,7 @@ Namespace Features
 
         Private Sub LayoutDetail()
             Dim width = Math.Max(160, _detailFlow.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4)
+            _detailStatusLabel.MaximumSize = New Size(width, 0)
             For Each lbl In {_detailTitleLabel, _detailDescriptionLabel, _detailCostLabel, _detailStockLabel, _detailBalanceLabel, _redeemNoteLabel}
                 lbl.MaximumSize = New Size(width, 0)
             Next
@@ -592,6 +610,7 @@ Namespace Features
         End Sub
 
         Private Sub Card_Activated(sender As Object, e As EventArgs)
+            If _isRedeeming OrElse _isDisposed Then Return
             Dim card = TryCast(sender, RewardCard)
             If card Is Nothing Then Return
 
@@ -605,7 +624,7 @@ Namespace Features
         End Sub
 
         Private Async Sub RedeemButton_Click(sender As Object, e As EventArgs)
-            If Not RewardsService.RedeemBackendApproved OrElse _isRedeeming OrElse _isDisposed Then Return
+            If Not RewardsService.RedeemBackendApproved OrElse _isRedeeming OrElse _isLoading OrElse _isDisposed Then Return
 
             Dim item = GetSelectedReward()
             If item Is Nothing OrElse GetBlock(item) <> RedeemBlock.None Then Return
@@ -616,6 +635,13 @@ Namespace Features
             Dim answer = MessageBox.Show(FindForm(), prompt, "Konfirmasi penukaran", MessageBoxButtons.YesNo,
                                          MessageBoxIcon.Question, MessageBoxDefaultButton.Button2)
             If answer <> DialogResult.Yes Then Return
+
+            ' Modal dialog pumps the message loop; re-validate session and state before sending RPC.
+            If _isDisposed OrElse _isRedeeming OrElse _isLoading Then Return
+            Dim activeUser = AppSession.CurrentUser
+            If activeUser Is Nothing OrElse Not String.Equals(activeUser.Id, _activeUserId, StringComparison.OrdinalIgnoreCase) Then Return
+            item = GetSelectedReward()
+            If item Is Nothing OrElse GetBlock(item) <> RedeemBlock.None Then Return
 
             If _pendingRequestId = Guid.Empty OrElse Not String.Equals(_pendingRewardId, item.Id, StringComparison.OrdinalIgnoreCase) Then
                 _pendingRequestId = Guid.NewGuid()
@@ -644,14 +670,22 @@ Namespace Features
             If failure Is Nothing AndAlso outcome IsNot Nothing Then
                 _pendingRequestId = Guid.Empty
                 _pendingRewardId = String.Empty
+                _balance = outcome.BalanceAfter
+                _lastUpdatedAt = DateTime.Now
+                If item.StockQty.HasValue AndAlso Not outcome.AlreadyProcessed Then
+                    item.StockQty = Math.Max(0, item.StockQty.Value - 1)
+                End If
                 _transientKind = FeedbackKind.Success
+                Dim refTag = If(String.IsNullOrWhiteSpace(outcome.TransactionId), String.Empty,
+                                " (Ref: " & outcome.TransactionId.Substring(0, Math.Min(8, outcome.TransactionId.Length)) & ")")
                 If outcome.AlreadyProcessed Then
-                    _transientText = "Permintaan penukaran ini sudah diproses sebelumnya. Saldo sekarang " &
-                                     outcome.BalanceAfter.ToString("N0", IdCulture) & " poin."
+                    Dim title = If(outcome.RewardTitle.Length > 0, outcome.RewardTitle, item.Title)
+                    _transientText = "Permintaan penukaran " & title & " sudah diproses sebelumnya. Saldo sekarang " &
+                                     outcome.BalanceAfter.ToString("N0", IdCulture) & " poin." & refTag
                 Else
                     _transientText = "Berhasil: " & If(outcome.RewardTitle.Length > 0, outcome.RewardTitle, item.Title) &
                                      " ditukar. Poin terpakai " & outcome.PointsSpent.ToString("N0", IdCulture) &
-                                     ", saldo sekarang " & outcome.BalanceAfter.ToString("N0", IdCulture) & " poin."
+                                     ", saldo sekarang " & outcome.BalanceAfter.ToString("N0", IdCulture) & " poin." & refTag
                 End If
             Else
                 If failure IsNot Nothing AndAlso failure.IsDefinitive Then
@@ -811,8 +845,16 @@ Namespace Features
                 _costLabel.SetBounds(Width - pad - costWidth, 10, costWidth, 22)
                 _titleLabel.SetBounds(pad, 10, Math.Max(40, Width - pad * 2 - costWidth - 8), 22)
                 _descriptionLabel.SetBounds(pad, 36, Math.Max(40, Width - pad * 2), 36)
+                _statusLabel.MaximumSize = New Size(Math.Max(120, Width - pad * 2), 0)
                 _statusLabel.Location = New Point(pad, 74)
-                _stockLabel.Location = New Point(pad + _statusLabel.PreferredSize.Width + 8, 77)
+                Dim statusSize = _statusLabel.PreferredSize
+                If _stockLabel.Visible AndAlso (pad + statusSize.Width + 8 + _stockLabel.PreferredSize.Width > Width - pad) Then
+                    _stockLabel.Location = New Point(pad, 74 + statusSize.Height + 4)
+                    Height = Math.Max(104, _stockLabel.Bottom + 10)
+                Else
+                    _stockLabel.Location = New Point(pad + statusSize.Width + 8, 77)
+                    Height = Math.Max(104, 74 + statusSize.Height + 10)
+                End If
             End Sub
 
             Protected Overrides Sub OnPaint(e As PaintEventArgs)

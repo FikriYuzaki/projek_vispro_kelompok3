@@ -9,9 +9,9 @@ namespace CuppaClub.Tests;
 public class RewardsAndMenuTests
 {
     [Fact]
-    public void RewardsBackendApproval_RemainsDisabledUntilApproved()
+    public void RewardsBackendApproval_IsEnabledAfterProductionMigration()
     {
-        Assert.False(RewardsService.RedeemBackendApproved);
+        Assert.True(RewardsService.RedeemBackendApproved);
     }
 
     [Theory]
